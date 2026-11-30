@@ -1,0 +1,7 @@
+spikes/
+.logs/
+node_modules/
+.DS_Store
+mod/herdr-status/gpui-kit.d.ts
+mod/herdr-status/herdr.d.ts
+mod/herdr-status/jsconfig.json

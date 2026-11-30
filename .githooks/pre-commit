@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Fast pre-commit gate: ESLint (undefined names, unused code). No test suite.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+echo "pre-commit: eslint"
+npm run --silent lint
+echo "pre-commit: ok"
