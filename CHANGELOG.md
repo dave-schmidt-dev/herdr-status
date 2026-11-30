@@ -13,6 +13,14 @@ Noteworthy changes to this project, curated for humans. Changelog format:
 - Deferral pipeline libraries: phrase pre-filter, local-model prompt and redacted output parsing, an identity-deduplicated ledger with Done/Snooze/Undo and due selection, and a single-flight analysis queue with a model-lock staleness check and a Send guard.
 - The persisted store now carries deferral items and the pending analysis queue alongside the notified set.
 
+### Changed
+
+- Install by copy with `npm run install-mod`; a symlinked mod folder never hot-reloads.
+
+### Security
+
+- Redaction now also removes a password written as prose ("password hunter2"), not only `password=`.
+
 ## [0.1.0] - 2026-11-30
 
 ### Added
