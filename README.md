@@ -1,6 +1,55 @@
 # herdr
 
-Local customizations for Herdr Desktop on this Mac: the Mistral Vibe launcher setup and the `herdr-status` panel. The panel is in development. It shows running side-worker runs, provider allowances from Gradus, and loose ends: blocked or unread agents, unpushed or uncommitted git work, and deferrals in agent output.
+Local customizations for Herdr Desktop on this Mac: the Mistral Vibe launcher setup and the `herdr-status` panel. The panel shows running side-worker runs, provider allowances from Gradus, and loose ends: blocked or unread agents, unpushed or uncommitted git work, and dead side-worker markers.
+
+## herdr-status panel
+
+A docked panel that only reads other state. It polls local sources on fixed timers, keeps running while its window is hidden, and writes only inside the herdr repo's `.logs/` folder:
+
+- **Workers** every 15 s from `side-worker status --json`, joined with `~/.agent/side-worker.json` for the Gradus provider each tool draws on.
+- **Budgets** every 120 s from Gradus's `snapshot-v2.json`. Amber below 25% left, red below 10%, null stays unknown, and a snapshot older than 15 minutes is marked stale. Reset times show as local HH:MM.
+- **Loose ends** from three sources: blocked agents over 10 minutes and unread results over 2 hours (from `hc get --json`'s `status_ms`, every 30 s), dead side-worker markers, and git repositories in live pane folders with uncommitted or unpushed work (every 120 s). Each new item posts a toast; blocked and unread items also post a macOS notification with only the agent name and minutes. The Dock badge shows the open count.
+
+The panel reads `.logs/config.json` for threshold overrides and stores the notification keys it has already reported in `.logs/ledger.json`. `.logs/` is created 0700. The ledger is written only with `writeTextFile` and its last-read `expected` text, so a stale snapshot is refused rather than overwriting another copy's state.
+
+### Install
+
+```sh
+ln -sfn "$HOME/Documents/Projects/herdr/mod/herdr-status" \
+  "$HOME/.config/herdr-app/mods/herdr-status"
+herdr-app check "$HOME/.config/herdr-app/mods/herdr-status"
+```
+
+Herdr hot-reloads the mod. `mod/herdr-status/mod.json` is `{"place":"none"}`, so the panel appears only where a layout places it.
+
+### Add it to a layout
+
+Clone a layout before editing it; shipped layouts are replaced on every start.
+
+```sh
+herdr-app do layout.clone '{"name":"main","as":"main-status"}'
+```
+
+Then add a block to a column in `~/.config/herdr-app/layouts/main-status.json`, for example:
+
+```json
+{ "id": "herdr-status", "type": "block", "size": { "px": 300 },
+  "content": { "mod": "herdr-status" } }
+```
+
+Use a fixed `px` width for a sidebar, or `"size": { "weight": 1 }` to share space. Check `~/.config/herdr-app/layout.error` for layout errors and `herdr-app status` for panel errors.
+
+### Files and data
+
+| Path | Purpose |
+| --- | --- |
+| `mod/herdr-status/main.js` | The view, refresh timers, notifications and badge. |
+| `mod/herdr-status/mod.json` | Placement (`none`: layout-owned only). |
+| `mod/herdr-status/lib/*.js` | Budget, worker, loose-end and store logic, with unit tests. |
+| `<repo>/.logs/ledger.json` | Notification keys already reported. |
+| `<repo>/.logs/config.json` | Optional threshold overrides. |
+
+Thresholds default to `amberBelow: 25`, `redBelow: 10`, `staleMs: 900000`, `blockedMs: 600000`, `unreadMs: 7200000` and `minTurnMs: 300000` (reserved for Phase 2). Override any of them in `<repo>/.logs/config.json`, for example `{"blockedMs": 300000}`. Bad or non-numeric values are ignored.
 
 ## Development
 
