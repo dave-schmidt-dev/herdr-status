@@ -7,26 +7,57 @@ import {
   serializeStore,
 } from "../mod/herdr-status/lib/store.js";
 
-test("emptyStore has version 1 and an empty notified set", () => {
-  assert.deepEqual(emptyStore(), { version: 1, notified: {} });
+const EMPTY = { version: 1, notified: {}, items: [], queue: [] };
+
+const ITEM = {
+  key: "t1:3:skipped:test_resume_after_crash",
+  address: "t1",
+  turn: 3,
+  kind: "skipped",
+  what: "test_resume_after_crash skipped",
+  identity: "skipped:test_resume_after_crash",
+  createdMs: 111,
+  firstSeenMs: 1796053740500,
+  lastSeenMs: 1796053740501,
+  state: "open",
+  untilMs: null,
+  doneMs: null,
+  prev: null,
+};
+
+const JOB = {
+  address: "t1",
+  app: "claude-code",
+  createdMs: 111,
+  turn: 3,
+  enqueuedMs: 1796053740600,
+};
+
+test("emptyStore has version 1 and empty sections", () => {
+  assert.deepEqual(emptyStore(), EMPTY);
   assert.notEqual(emptyStore(), emptyStore());
+  assert.notEqual(emptyStore().items, emptyStore().items);
+  assert.notEqual(emptyStore().queue, emptyStore().queue);
 });
 
 test("parseStore tolerates missing, empty, and corrupt files", () => {
-  assert.deepEqual(parseStore(undefined), { version: 1, notified: {} });
-  assert.deepEqual(parseStore(null), { version: 1, notified: {} });
-  assert.deepEqual(parseStore(""), { version: 1, notified: {} });
-  assert.deepEqual(parseStore("   \n"), { version: 1, notified: {} });
-  assert.deepEqual(parseStore("{"), { version: 1, notified: {} });
-  assert.deepEqual(parseStore("not json"), { version: 1, notified: {} });
-  assert.deepEqual(parseStore("null"), { version: 1, notified: {} });
-  assert.deepEqual(parseStore("[]"), { version: 1, notified: {} });
-  assert.deepEqual(parseStore("42"), { version: 1, notified: {} });
-  assert.deepEqual(parseStore('{"notified":[]}'), { version: 1, notified: {} });
-  assert.deepEqual(
-    parseStore('{"notified":"nope"}'),
-    { version: 1, notified: {} },
-  );
+  for (const value of [
+    undefined,
+    null,
+    "",
+    "   \n",
+    "{",
+    "not json",
+    "null",
+    "[]",
+    "42",
+    '{"notified":[]}',
+    '{"notified":"nope"}',
+    '{"items":{}}',
+    '{"queue":"nope"}',
+  ]) {
+    assert.deepEqual(parseStore(value), EMPTY);
+  }
 });
 
 test("parseStore keeps only finite numeric notification times", () => {
@@ -48,32 +79,103 @@ test("parseStore keeps only finite numeric notification times", () => {
       "t1:blocked": 1796053740500,
       "t2:unread": 1796053740501.5,
     },
+    items: [],
+    queue: [],
   });
 });
 
 test("parseStore normalizes other versions and strips a byte-order mark", () => {
   assert.deepEqual(
     parseStore('\uFEFF{"version":9,"notified":{"a":1}}'),
-    { version: 1, notified: { a: 1 } },
+    { version: 1, notified: { a: 1 }, items: [], queue: [] },
   );
 });
 
-test("serializeStore writes only version and the notified set", () => {
+test("parseStore keeps valid ledger items and queue jobs", () => {
+  const done = {
+    ...ITEM,
+    key: "t1:4:skipped:test_resume_after_crash",
+    turn: 4,
+    state: "done",
+    doneMs: 1796053740700,
+    prev: { state: "open", untilMs: null, doneMs: null },
+  };
+  const text = JSON.stringify({
+    version: 1,
+    items: [ITEM, done, null, "text", {}, { key: "missing-fields" }],
+    queue: [
+      JOB,
+      null,
+      {},
+      { address: "" },
+      { address: "t2", app: 42, createdMs: "now", turn: {}, enqueuedMs: null },
+    ],
+  });
+
+  assert.deepEqual(parseStore(text), {
+    version: 1,
+    notified: {},
+    items: [ITEM, done],
+    queue: [
+      JOB,
+      {
+        address: "t2",
+        app: null,
+        createdMs: null,
+        turn: null,
+        enqueuedMs: null,
+      },
+    ],
+  });
+});
+
+test("parseStore repairs invalid item states and non-finite times", () => {
+  const text = JSON.stringify({
+    items: [
+      {
+        ...ITEM,
+        state: "bogus",
+        createdMs: "111",
+        firstSeenMs: null,
+        lastSeenMs: Number.NaN,
+        untilMs: "later",
+        doneMs: Infinity,
+        prev: { state: "bogus", untilMs: "soon", doneMs: 5 },
+      },
+    ],
+  });
+
+  assert.deepEqual(parseStore(text).items, [
+    {
+      ...ITEM,
+      createdMs: null,
+      firstSeenMs: null,
+      lastSeenMs: null,
+      untilMs: null,
+      doneMs: null,
+      state: "open",
+      prev: { state: "open", untilMs: null, doneMs: 5 },
+    },
+  ]);
+});
+
+test("serializeStore writes only known sections", () => {
   const text = serializeStore({
     version: 99,
     notified: { "t1:blocked": 100, bad: "x", "t2:unread": 200 },
+    items: [ITEM, { ...ITEM, extra: "dropped" }],
+    queue: [JOB, { ...JOB, extra: "dropped" }],
     extra: "dropped",
   });
 
   assert.deepEqual(JSON.parse(text), {
     version: 1,
     notified: { "t1:blocked": 100, "t2:unread": 200 },
+    items: [ITEM, ITEM],
+    queue: [JOB, JOB],
   });
-  assert.deepEqual(JSON.parse(serializeStore(null)), {
-    version: 1,
-    notified: {},
-  });
-  assert.deepEqual(JSON.parse(serializeStore({})), { version: 1, notified: {} });
+  assert.deepEqual(JSON.parse(serializeStore(null)), EMPTY);
+  assert.deepEqual(JSON.parse(serializeStore({})), EMPTY);
 });
 
 test("serializeStore and parseStore round-trip", () => {
@@ -83,6 +185,8 @@ test("serializeStore and parseStore round-trip", () => {
       "t1:blocked": 1796053740500,
       "t2:unread": 1796053740600,
     },
+    items: [ITEM],
+    queue: [JOB],
   };
   assert.deepEqual(parseStore(serializeStore(store)), store);
 });

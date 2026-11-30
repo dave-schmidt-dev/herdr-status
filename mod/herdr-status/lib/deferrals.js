@@ -1,0 +1,213 @@
+/**
+ * Deferral analysis: cheap phrase pre-filter, prompt, output parsing and
+ * redaction.
+ *
+ * The local model sees only the end of an agent turn's screen. Its answer is
+ * untrusted text: keep known kinds only, at most eight items, drop evidence,
+ * and redact every `what` before it can reach the ledger.
+ */
+
+/** Kinds the ledger and the panel know how to render. */
+export const KINDS = Object.freeze([
+  "skipped",
+  "unverified",
+  "workaround",
+  "deferred",
+  "known_failure",
+  "unpushed",
+]);
+
+const PREFILTER_PHRASES = Object.freeze([
+  "skipped",
+  "workaround",
+  "not verified",
+  "unverified",
+  "did not run",
+  "didn't run",
+  "todo",
+  "later",
+  "temporar",
+  "hardcoded",
+  "hard-coded",
+  "pre-existing",
+  "left for",
+  "follow-up",
+  "follow up",
+  "unpushed",
+  "uncommitted",
+  "not pushed",
+  "not committed",
+]);
+
+const MAX_ITEMS = 8;
+const MAX_WHAT = 80;
+const SEPARATOR = "==========";
+
+/**
+ * True when the text mentions one of the cheap deferral phrases.
+ *
+ * Matching is case-insensitive substring matching, so no model call is needed
+ * for a screen that says nothing interesting.
+ *
+ * @param {unknown} text agent screen text
+ * @returns {boolean}
+ */
+export function prefilter(text) {
+  if (typeof text !== "string" || text === "") return false;
+  const lower = text.toLowerCase();
+  return PREFILTER_PHRASES.some((phrase) => lower.includes(phrase));
+}
+
+/**
+ * Build the local-model prompt for one agent screen.
+ *
+ * The model is asked for file, test and command names only. Values, secrets,
+ * tokens, passwords and configuration numbers must never be copied into the
+ * answer; `redact` is the second line of defence.
+ *
+ * @param {unknown} screen agent screen text
+ * @returns {string}
+ */
+export function buildPrompt(screen) {
+  const text = typeof screen === "string" ? screen : "";
+  return [
+    "You read the end of a coding agent's turn. List only items that were left undone or could cause trouble later: skipped or disabled tests, unverified steps, temporary workarounds or hardcoded values, deferred TODOs, known failures left in place, unpushed or uncommitted work the agent mentions. Ignore finished work. Do not invent items.",
+    "",
+    "Name files, paths, tests and commands only. Never copy values, secrets, tokens, passwords, keys or numbers from configuration into the output.",
+    "",
+    'Output JSON only: {"items":[{"kind":"skipped|unverified|workaround|deferred|known_failure|unpushed","what":"<12 words max>"}]}. If none, output {"items":[]}.',
+    "",
+    "Agent screen:",
+    text,
+  ].join("\n");
+}
+
+/** Remove whole-line Markdown code fences. */
+function stripFences(text) {
+  return text
+    .split(/\r?\n/)
+    .filter((line) => !/^\s*```[\w-]*\s*$/.test(line))
+    .join("\n");
+}
+
+/**
+ * Return the first balanced JSON object in the text, or null.
+ *
+ * Braces inside JSON strings are ignored, so trailing model statistics after
+ * the answer do not matter.
+ */
+function firstJsonObject(text) {
+  const start = text.indexOf("{");
+  if (start === -1) return null;
+
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let index = start; index < text.length; index += 1) {
+    const char = text[index];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (char === "\\") escaped = true;
+      else if (char === '"') inString = false;
+    } else if (char === '"') {
+      inString = true;
+    } else if (char === "{") {
+      depth += 1;
+    } else if (char === "}") {
+      depth -= 1;
+      if (depth === 0) return text.slice(start, index + 1);
+    }
+  }
+  return null;
+}
+
+/**
+ * Parse `mlx_lm.generate` stdout into ledger candidates.
+ *
+ * Everything before the first `==========` line is progress noise. Code
+ * fences are removed, only known kinds and non-empty `what` strings survive,
+ * `evidence` is dropped, and at most eight items are returned. `what` is
+ * redacted and capped at 80 characters. This function never throws.
+ *
+ * @param {unknown} stdout model process output
+ * @returns {{items: Array<{kind: string, what: string}>, error: string|null}}
+ */
+export function parseModelOutput(stdout) {
+  const fail = (reason) => ({ items: [], error: reason });
+
+  if (typeof stdout !== "string" || stdout.trim() === "") {
+    return fail("empty output");
+  }
+  const marker = stdout.indexOf(SEPARATOR);
+  if (marker === -1) return fail("missing separator");
+
+  const answer = stripFences(stdout.slice(marker + SEPARATOR.length));
+  const jsonText = firstJsonObject(answer);
+  if (jsonText === null) return fail("no JSON object");
+
+  let parsed;
+  try {
+    parsed = JSON.parse(jsonText);
+  } catch {
+    return fail("invalid JSON");
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return fail("JSON is not an object");
+  }
+  if (!Array.isArray(parsed.items)) return fail("missing items array");
+
+  const items = [];
+  for (const raw of parsed.items) {
+    if (items.length >= MAX_ITEMS) break;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+
+    const kind =
+      typeof raw.kind === "string" ? raw.kind.trim().toLowerCase() : "";
+    if (!KINDS.includes(kind)) continue;
+    if (typeof raw.what !== "string") continue;
+
+    const what = redact(raw.what.replace(/\s+/g, " ").trim());
+    if (what === "") continue;
+    items.push({ kind, what });
+  }
+
+  return { items, error: null };
+}
+
+/**
+ * Key/value assignments whose key looks secret-bearing.
+ *
+ * Matches forms such as `password=hunter2`, `token = abc123`,
+ * `api_key: xyz` and `"OPENAI_API_KEY": "..."`.
+ */
+const ASSIGNMENT =
+  /\b[A-Za-z0-9_.-]*(?:api[-_]?key|private[-_]?key|secret[-_]?key|access[-_]?token|auth[-_]?token|key|token|secret|password|passwd|pwd)\b\s*["']?\s*[:=]\s*(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi;
+
+const SECRET_PATTERNS = [
+  /\bsk-[A-Za-z0-9_-]{8,}\b/g,
+  /\bghp_[A-Za-z0-9]{16,}\b/g,
+  /\bBearer\s+[A-Za-z0-9._~+/=-]+/gi,
+  ASSIGNMENT,
+  /\b[0-9a-fA-F]{32,}\b/g,
+  /[A-Za-z0-9+/]{32,}={0,2}/g,
+];
+
+/**
+ * Replace secret-shaped text with `[redacted]` and cap the result at 80
+ * characters.
+ *
+ * Ordinary file paths and test names survive. Redaction runs before the cap,
+ * so a secret near the cut cannot leak a fragment.
+ *
+ * @param {unknown} value text to redact
+ * @returns {string}
+ */
+export function redact(value) {
+  if (typeof value !== "string" || value === "") return "";
+  let text = value;
+  for (const pattern of SECRET_PATTERNS) {
+    pattern.lastIndex = 0;
+    text = text.replace(pattern, "[redacted]");
+  }
+  return text.slice(0, MAX_WHAT);
+}
