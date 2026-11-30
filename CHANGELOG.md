@@ -9,6 +9,7 @@ Noteworthy changes to this project, curated for humans. Changelog format:
 ### Changed
 
 - Budgets moved to the bottom of the panel. Providers at 0% share one "Out:" line, grouped by reset time, soonest first.
+- Loose-end rows are clickable: agent and deferral rows focus that agent's pane, and git rows focus a pane open in that repository. Dead side-worker markers stay plain text.
 
 ## [0.2.0] - 2026-11-30
 

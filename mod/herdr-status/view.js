@@ -170,6 +170,7 @@ export function buildAgentItems(details, config, nowMs) {
       body: where,
       level: blocked ? "error" : "warning",
       script: true,
+      focus: { terminal: item.address },
       line: `${name} ${blocked ? "waiting" : "result unread"} ${
         item.minutes
       }m${where ? ` · ${where}` : ""}`,
@@ -187,6 +188,7 @@ export function deferralItemRow(item, state) {
     body: item.address,
     level: "warning",
     script: false,
+    focus: { terminal: item.address },
     line: `${item.kind}: ${item.what} · ${item.address}`,
   };
 }
@@ -241,6 +243,20 @@ function workerText(row) {
 
 function mutedRow(t, text) {
   return div().truncate().text_size(12).text_color(t.muted).child(text);
+}
+
+/**
+ * A loose-end line. Rows with a `focus` target ({terminal} or {pane}) are
+ * clickable and jump to that agent or repository pane.
+ */
+function looseRow(t, item, state) {
+  const row = mutedRow(t, item.line);
+  if (!item.focus) return row;
+  return row
+    .id(`loose-${item.key}`)
+    .cursor_pointer()
+    .hover((style) => style.text_color(t.foreground))
+    .on_click(() => state.actions.focus(item.focus));
 }
 
 function headerRow(t, title, count) {
@@ -320,11 +336,15 @@ function deferralRow(t, row, state) {
       .items_center()
       .child(
         div()
+          .id(`${id}-text`)
           .flex_1()
           .min_w(0)
           .truncate()
           .text_size(12)
           .text_color(t.muted)
+          .cursor_pointer()
+          .hover((style) => style.text_color(t.foreground))
+          .on_click(() => state.actions.focus(row.focus))
           .child(text),
       )
       .when(!confirming && row.state !== "done", (el) =>
@@ -429,7 +449,7 @@ export function renderPanel(t, state) {
   const { available, exhausted } = splitExhausted(state.budgets);
   const budgetList = available.map((row) => budgetRow(t, row));
   if (exhausted.length > 0) budgetList.push(exhaustedRow(t, exhausted));
-  const looseRows = state.plainLoose.map((item) => mutedRow(t, item.line));
+  const looseRows = state.plainLoose.map((item) => looseRow(t, item, state));
   for (const row of state.deferrals) looseRows.push(deferralRow(t, row, state));
 
   const note = state.analysisError

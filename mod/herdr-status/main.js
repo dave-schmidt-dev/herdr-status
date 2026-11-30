@@ -12,6 +12,7 @@ import {
   notify,
   panes,
   readTextFile,
+  run,
   setBadge,
   theme,
   writeTextFile,
@@ -296,26 +297,25 @@ export default class HerdrStatus extends View {
       let error = null;
       const items = [];
       try {
-        const cwds = [
-          ...new Set(
-            panes()
-              .map((pane) => pane.cwd)
-              .filter((cwd) => typeof cwd === "string" && cwd !== ""),
-          ),
-        ];
-        const tops = new Set();
-        for (const cwd of cwds) {
+        // First pane seen in each folder, so a git row can focus it.
+        const paneByCwd = new Map();
+        for (const pane of panes()) {
+          if (typeof pane.cwd !== "string" || pane.cwd === "") continue;
+          if (!paneByCwd.has(pane.cwd)) paneByCwd.set(pane.cwd, pane.pane);
+        }
+        const tops = new Map();
+        for (const [cwd, paneId] of paneByCwd) {
           try {
             const result = await exec("git", ["rev-parse", "--show-toplevel"], { cwd });
             if (result.code !== 0) continue;
             const top = result.stdout.trim();
-            if (top !== "") tops.add(top);
+            if (top !== "" && !tops.has(top)) tops.set(top, paneId);
           } catch {
             /* not a repository, or the folder went away */
           }
         }
 
-        for (const top of tops) {
+        for (const [top, paneId] of tops) {
           try {
             const result = await exec(
               "git",
@@ -336,6 +336,7 @@ export default class HerdrStatus extends View {
               body: top,
               level: "info",
               script: false,
+              focus: paneId ? { pane: paneId } : null,
               line: `${repo}: ${dirty} uncommitted, ${ahead} unpushed`,
             });
           } catch (caught) {
@@ -786,6 +787,7 @@ export default class HerdrStatus extends View {
         send: (item, cx) => this.openSend(item, cx),
         confirm: (item, cx) => this.confirmSend(item, cx),
         cancel: (item, cx) => this.cancelSend(item, cx),
+        focus: (target) => run("pane.focus", target),
       },
     });
   }
