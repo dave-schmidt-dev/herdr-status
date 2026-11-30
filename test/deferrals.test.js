@@ -270,3 +270,11 @@ test("redact caps at 80 characters after redaction", () => {
   assert.equal(redact(null), "");
   assert.equal(redact(42), "");
 });
+
+test("redact removes a password value written as prose", () => {
+  assert.equal(redact("hardcoded password hunter2"), "hardcoded password [redacted]");
+  assert.equal(redact("password is hunter2 in tests/conftest.py"), "password is [redacted] in tests/conftest.py");
+  assert.equal(redact("secret s3cr3tvalue"), "secret [redacted]");
+  assert.equal(redact("hardcoded password in tests/conftest.py"), "hardcoded password in tests/conftest.py");
+  assert.equal(redact("password=hunter2"), "[redacted]");
+});

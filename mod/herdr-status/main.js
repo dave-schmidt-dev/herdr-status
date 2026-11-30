@@ -1,9 +1,8 @@
-// Docked herdr-status panel: running side-worker runs, Gradus budgets, and
-// loose ends. This view only wires host calls; parsing, thresholds and the
-// notification store live in ./lib.
+// Docked herdr-status panel: running side-worker runs, Gradus budgets, loose
+// ends and local deferral analysis. Host calls live here; parsing, thresholds,
+// ledger, queue and guards live in ./lib, and presentation in ./view.js.
 
-import { View, div } from "gpui-kit";
-import { h_flex, v_flex } from "gpui-base";
+import { View } from "gpui-kit";
 import {
   agents,
   checking,
@@ -20,162 +19,53 @@ import {
 
 import { budgetRows } from "./lib/budgets.js";
 import { withOverrides } from "./lib/config.js";
-import { looseItems, parsePorcelainV2 } from "./lib/loose.js";
+import {
+  buildPrompt,
+  parseModelOutput,
+  prefilter,
+} from "./lib/deferrals.js";
+import { due, merge, setState, undo, SNOOZE_MS } from "./lib/ledger.js";
+import { parsePorcelainV2 } from "./lib/loose.js";
+import { canSend, lockIsStale, nextJob, onAgents } from "./lib/pipeline.js";
 import { emptyStore, parseStore, serializeStore } from "./lib/store.js";
 import { workerRows } from "./lib/workers.js";
+import {
+  buildAgentItems,
+  deferralBadgeItems,
+  deferralItemRow,
+  deferralRows,
+  errorText,
+  firstLine,
+  hasOwn,
+  leaf,
+  renderPanel,
+  scriptText,
+  sendRefusal,
+  sendText,
+  withoutJob,
+} from "./view.js";
 
 const REPO = home() + "/Documents/Projects/herdr";
 const LOGS = REPO + "/.logs";
 const CONFIG = LOGS + "/config.json";
 const STORE = LOGS + "/ledger.json";
+const LOCK = LOGS + "/model.lock";
 const SNAPSHOT =
   home() + "/Library/Application Support/Gradus/Installed/snapshot-v2.json";
 const SIDE_WORKER = "/Users/example/.agent/bin/side-worker";
 const SIDE_WORKER_CONFIG = home() + "/.agent/side-worker.json";
 
+const MODEL_BIN = "/Users/example/.venvs/speech/bin/mlx_lm.generate";
+const MODEL_ID = "lmstudio-community/NVIDIA-Nemotron-3-Nano-30B-A3B-MLX-6bit";
+const MODEL_TEMPLATE = '{"enable_thinking": false}';
+const MODEL_TIMEOUT_MS = 180000;
+const CACHE_MISS = ["LocalEntryNotFoundError", "offline", "not found in cache"];
+const UNDO_MS = 10_000;
+
 const WORKERS_MS = 15_000;
 const AGENTS_MS = 30_000;
 const SLOW_MS = 120_000;
 const NOTIFY_MS = 8_000;
-
-const LEVEL_COLOR = {
-  red: "blocked",
-  amber: "working",
-  ok: "done",
-  unknown: "unknown",
-};
-
-function hasOwn(object, key) {
-  return Object.prototype.hasOwnProperty.call(object, key);
-}
-
-function errorText(error) {
-  let text;
-  if (typeof error === "string") {
-    text = error;
-  } else if (
-    error &&
-    typeof error === "object" &&
-    typeof error.message === "string"
-  ) {
-    text = error.message;
-  } else {
-    text = String(error ?? "");
-  }
-  return text.length > 160 ? `${text.slice(0, 157)}...` : text;
-}
-
-function firstLine(text) {
-  if (typeof text !== "string") return "";
-  return (
-    text
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .find((line) => line !== "") ?? ""
-  );
-}
-
-function leaf(path) {
-  if (typeof path !== "string" || path === "") return "";
-  const parts = path.split(/[\\/]/).filter(Boolean);
-  return parts.length > 0 ? parts[parts.length - 1] : path;
-}
-
-function duration(seconds) {
-  if (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds < 0) {
-    return "";
-  }
-  const whole = Math.floor(seconds);
-  if (whole < 60) return `${whole}s`;
-  const minutes = Math.floor(whole / 60);
-  if (minutes < 60) return `${minutes}m`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ${minutes % 60}m`;
-  return `${Math.floor(hours / 24)}d ${hours % 24}h`;
-}
-
-function percentText(value) {
-  if (typeof value !== "number" || !Number.isFinite(value)) return "unknown";
-  const rounded = Number.isInteger(value) ? String(value) : value.toFixed(1);
-  return `${rounded}% left`;
-}
-
-/** Local HH:MM for a Gradus reset timestamp. */
-function hhmm(iso) {
-  if (typeof iso !== "string" || iso === "") return "";
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  const hours = String(date.getHours()).padStart(2, "0");
-  const minutes = String(date.getMinutes()).padStart(2, "0");
-  return `${hours}:${minutes}`;
-}
-
-function whereOf(detail) {
-  if (typeof detail?.where === "string" && detail.where !== "") {
-    return detail.where;
-  }
-  const label = detail?.labels?.where;
-  return typeof label === "string" ? label : "";
-}
-
-/** AppleScript string escaping: backslashes, quotes and line breaks. */
-function scriptText(value) {
-  return String(value)
-    .replace(/[\r\n]+/g, " ")
-    .replace(/\\/g, "\\\\")
-    .replace(/"/g, '\\"');
-}
-
-function workerText(row) {
-  const parts = [row.tool ?? "worker", row.title ?? "(untitled)", leaf(row.repo)];
-  if (typeof row.elapsedS === "number") parts.push(duration(row.elapsedS));
-  if (typeof row.heartbeatAgeS === "number") {
-    parts.push(`hb ${duration(row.heartbeatAgeS)}`);
-  }
-  if (row.gradus) parts.push(row.gradus);
-  return parts.filter((part) => part !== "").join(" · ");
-}
-
-function mutedRow(t, text) {
-  return div().truncate().text_size(12).text_color(t.muted).child(text);
-}
-
-function headerRow(t, title, count) {
-  return h_flex()
-    .gap(6)
-    .items_center()
-    .font_semibold()
-    .text_color(t.foreground)
-    .child(`${title} (${count})`);
-}
-
-function budgetRow(t, row) {
-  const color = t[LEVEL_COLOR[row.level] ?? "unknown"];
-  const reset = hhmm(row.resetIso);
-  const text = `${row.name} · ${percentText(row.percentLeft)}${
-    reset ? ` · reset ${reset}` : ""
-  }`;
-  return h_flex()
-    .gap(6)
-    .items_center()
-    .text_size(12)
-    .text_color(t.muted)
-    .child(div().size(6).rounded(3).flex_none().bg(color))
-    .child(div().flex_1().min_w(0).truncate().child(text));
-}
-
-function section(t, id, title, count, rows, empty, error) {
-  const children = [headerRow(t, title, count)];
-  if (error) {
-    children.push(div().text_size(11).text_color(t.blocked).child(error));
-  }
-  if (rows.length > 0) {
-    children.push(v_flex().gap(2).children(rows));
-  } else if (!error) {
-    children.push(div().text_size(12).text_color(t.dim).child(empty));
-  }
-  return v_flex().id(id).gap(4).children(children);
-}
 
 export default class HerdrStatus extends View {
   init(_props, cx) {
@@ -189,7 +79,7 @@ export default class HerdrStatus extends View {
     this.gitItems = [];
     this.agentsError = null;
     this.gitError = null;
-    this.store = emptyStore();
+    this.store = { ...emptyStore(), seen: {} };
     this.storeText = null;
     this.storeError = null;
     this.announced = new Map();
@@ -197,6 +87,13 @@ export default class HerdrStatus extends View {
     this.mkdirTask = null;
     this.badge = undefined;
     this.busy = { budgets: false, workers: false, loose: false, git: false };
+    this.undoUntil = new Map();
+    this.sendConfirm = null;
+    this.sendBusy = false;
+    this.sendError = null;
+    this.jobRunning = false;
+    this.analyzingAddress = null;
+    this.analysisError = null;
 
     if (checking()) return;
 
@@ -215,12 +112,12 @@ export default class HerdrStatus extends View {
     this.refreshGit(cx);
   }
 
-  allLooseItems() {
-    return [...this.agentItems, ...this.gitItems, ...this.deadItems];
-  }
-
   updateBadge() {
-    const count = this.allLooseItems().length;
+    const count =
+      this.agentItems.length +
+      this.gitItems.length +
+      this.deadItems.length +
+      deferralBadgeItems(this.store, Date.now()).length;
     const next = count > 0 ? String(count) : null;
     if (next === this.badge) return;
     this.badge = next;
@@ -286,9 +183,7 @@ export default class HerdrStatus extends View {
         ]);
         if (status.code !== 0) {
           const detail = firstLine(status.stderr);
-          error = `side-worker status exited ${status.code}${
-            detail ? `: ${errorText(detail)}` : ""
-          }`;
+          error = `side-worker status exited ${status.code}${detail ? `: ${errorText(detail)}` : ""}`;
         }
 
         let parsed = null;
@@ -311,24 +206,20 @@ export default class HerdrStatus extends View {
         running = rows.filter((row) => row.state !== "dead");
         dead = rows
           .filter((row) => row.state === "dead")
-          .map((row) => ({
-            key: `dead:${row.id}`,
-            kind: "dead",
-            title: `Dead side-worker marker: ${row.id ?? "unknown"}`,
-            body: [row.tool ?? "worker", leaf(row.repo)]
-              .filter((part) => part !== "")
-              .join(" in "),
-            level: "warning",
-            script: false,
-            line: [
-              row.tool ?? "worker",
-              "marker dead",
-              leaf(row.repo),
-              row.title,
-            ]
-              .filter((part) => part)
-              .join(" · "),
-          }));
+          .map((row) => {
+            const tool = row.tool ?? "worker";
+            return {
+              key: `dead:${row.id}`,
+              kind: "dead",
+              title: `Dead side-worker marker: ${row.id ?? "unknown"}`,
+              body: [tool, leaf(row.repo)].filter(Boolean).join(" in "),
+              level: "warning",
+              script: false,
+              line: [tool, "marker dead", leaf(row.repo), row.title]
+                .filter(Boolean)
+                .join(" · "),
+            };
+          });
       } catch (caught) {
         error = `workers: ${errorText(caught)}`;
         running = [];
@@ -380,48 +271,21 @@ export default class HerdrStatus extends View {
 
       try {
         this.agentsError = error;
-        this.agentItems = this.buildAgentItems(details);
+        this.agentItems = buildAgentItems(details, this.config, Date.now());
         this.updateBadge();
-        await this.publish();
+        const now = Date.now();
+        const before = this.store.seen;
+        // The persisted copy has no `seen`, so re-run against the pre-refresh
+        // state; otherwise the fetched store would miss the working→done edge.
+        this.store = onAgents(this.store, details, now, this.config);
+        await this.publish(now, (store) =>
+          onAgents({ ...store, seen: before }, details, now, this.config),
+        );
       } finally {
         this.busy.loose = false;
         cx.notify();
+        this.runJobs(cx);
       }
-    });
-  }
-
-  buildAgentItems(details) {
-    const byAddress = new Map();
-    for (const detail of details) {
-      if (
-        detail &&
-        typeof detail === "object" &&
-        typeof detail.address === "string"
-      ) {
-        byAddress.set(detail.address, detail);
-      }
-    }
-
-    return looseItems(details, this.config, Date.now()).map((item) => {
-      const detail = byAddress.get(item.address);
-      const name = item.app || "Agent";
-      const where = whereOf(detail);
-      const blocked = item.kind === "blocked";
-      return {
-        key: `${item.kind}:${item.address}:${detail?.status_ms ?? 0}`,
-        kind: item.kind,
-        app: name,
-        minutes: item.minutes,
-        title: blocked
-          ? `${name} waiting ${item.minutes}m`
-          : `${name} result unread ${item.minutes}m`,
-        body: where,
-        level: blocked ? "error" : "warning",
-        script: true,
-        line: `${name} ${blocked ? "waiting" : "result unread"} ${
-          item.minutes
-        }m${where ? ` · ${where}` : ""}`,
-      };
     });
   }
 
@@ -442,11 +306,7 @@ export default class HerdrStatus extends View {
         const tops = new Set();
         for (const cwd of cwds) {
           try {
-            const result = await exec(
-              "git",
-              ["rev-parse", "--show-toplevel"],
-              { cwd },
-            );
+            const result = await exec("git", ["rev-parse", "--show-toplevel"], { cwd });
             if (result.code !== 0) continue;
             const top = result.stdout.trim();
             if (top !== "") tops.add(top);
@@ -494,96 +354,107 @@ export default class HerdrStatus extends View {
     });
   }
 
-  /** Record and announce items whose keys are not in the ledger yet. */
-  async publish() {
-    const items = this.allLooseItems().filter((item) => item?.key);
-    if (items.length === 0) return;
-
+  /**
+   * Read the store, apply `mutate`, and write it only when the persisted text
+   * changes. A stale-write refusal re-reads once and applies the mutation to
+   * the fresh store before retrying (the existing write path).
+   *
+   * @param {(store: object) => object} mutate store mutation
+   * @returns {Promise<object|null>} the saved store, or null on failure
+   */
+  async commitStore(mutate) {
     await this.ensureLogs();
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      let current;
+      try {
+        current = await readTextFile(STORE);
+      } catch (caught) {
+        this.storeError = `ledger read: ${errorText(caught)}`;
+        return null;
+      }
 
-    let current;
-    try {
-      current = await readTextFile(STORE);
-    } catch (caught) {
-      this.storeError = `ledger read: ${errorText(caught)}`;
-      return;
-    }
+      const base = parseStore(current);
+      base.seen = this.store?.seen ?? {};
+      let next;
+      try {
+        next = (typeof mutate === "function" ? mutate(base) : base) ?? base;
+      } catch (caught) {
+        this.storeError = `ledger: ${errorText(caught)}`;
+        return null;
+      }
+      if (!next.seen) next.seen = base.seen;
 
-    this.storeText = current;
-    this.store = parseStore(current);
-    this.storeError = null;
+      this.storeText = current;
+      this.store = next;
+      this.updateBadge();
 
-    const now = Date.now();
-    let pendingWrite = false;
-    for (const [key, at] of this.announced) {
-      if (!hasOwn(this.store.notified, key)) {
-        this.store.notified[key] = at;
-        pendingWrite = true;
+      const text = serializeStore(next);
+      if (current !== null && text === serializeStore(base)) {
+        this.storeError = null;
+        return next;
+      }
+
+      try {
+        await writeTextFile(STORE, text, this.storeText);
+        this.storeText = text;
+        this.storeError = null;
+        return next;
+      } catch (caught) {
+        if (attempt === 0) continue;
+        this.storeError = `ledger write: ${errorText(caught)}`;
+        return null;
       }
     }
-
-    const fresh = [];
-    for (const item of items) {
-      if (hasOwn(this.store.notified, item.key)) continue;
-      if (this.announced.has(item.key)) continue;
-      this.store.notified[item.key] = now;
-      this.announced.set(item.key, now);
-      fresh.push(item);
-    }
-    if (fresh.length === 0 && !pendingWrite) return;
-    const superseded = await this.saveStore();
-    if (superseded === null) {
-      // Persistence is unavailable: still alert once per session.
-      for (const item of fresh) this.announce(item);
-      return;
-    }
-    for (const item of fresh) {
-      if (!superseded.has(item.key)) this.announce(item);
-    }
+    return null;
   }
 
   /**
-   * Write the ledger with the last-read text as `expected`.
+   * Persist turn transitions and announce new items once.
    *
-   * @returns {Promise<Set<string>|null>} keys another copy recorded first, or
-   *   null when the write failed.
+   * Deferrals are announced only while `due` selects them, under a
+   * `deferral:` key. Everything else follows Phase 1: one toast per key, plus
+   * a macOS notification for blocked and unread agents.
+   *
+   * @param {number} [nowMs] current time
+   * @param {(store: object) => object} [advance] turn-tracking mutation
    */
-  async saveStore() {
-    const text = serializeStore(this.store);
-    try {
-      await writeTextFile(STORE, text, this.storeText);
-      this.storeText = text;
-      this.storeError = null;
-      return new Set();
-    } catch {
-      /* another copy wrote first: re-read, merge our keys, and try once more */
-    }
+  async publish(nowMs, advance) {
+    const now = Number.isFinite(nowMs) ? nowMs : Date.now();
+    const deferrals = due(this.store.items, now).map((item) =>
+      deferralItemRow(item, item.state),
+    );
+    const items = [
+      ...this.agentItems,
+      ...this.gitItems,
+      ...this.deadItems,
+      ...deferrals,
+    ].filter((item) => item && item.key);
+    if (items.length === 0 && typeof advance !== "function") return;
 
-    let current;
-    try {
-      current = await readTextFile(STORE);
-    } catch (caught) {
-      this.storeError = `ledger read: ${errorText(caught)}`;
-      return null;
-    }
-    this.storeText = current;
-    const parsed = parseStore(current);
-    const superseded = new Set();
-    for (const [key, at] of Object.entries(this.store.notified)) {
-      if (hasOwn(parsed.notified, key)) superseded.add(key);
-      else parsed.notified[key] = at;
-    }
-    this.store = parsed;
+    await this.ensureLogs();
+    let fresh = [];
+    await this.commitStore((base) => {
+      const next = typeof advance === "function" ? advance(base) : base;
+      if (!next.notified || typeof next.notified !== "object") {
+        next.notified = {};
+      }
+      for (const [key, at] of this.announced) {
+        if (!hasOwn(next.notified, key)) next.notified[key] = at;
+      }
+      fresh = [];
+      for (const item of items) {
+        if (hasOwn(next.notified, item.key)) continue;
+        if (this.announced.has(item.key)) continue;
+        next.notified[item.key] = now;
+        fresh.push(item);
+      }
+      return next;
+    });
 
-    const retry = serializeStore(this.store);
-    try {
-      await writeTextFile(STORE, retry, current);
-      this.storeText = retry;
-      this.storeError = null;
-      return superseded;
-    } catch (caught) {
-      this.storeError = `ledger write: ${errorText(caught)}`;
-      return null;
+    for (const item of fresh) {
+      if (this.announced.has(item.key)) continue;
+      this.announced.set(item.key, now);
+      this.announce(item);
     }
   }
 
@@ -607,67 +478,315 @@ export default class HerdrStatus extends View {
     exec("/usr/bin/osascript", ["-e", script]).catch(() => null);
   }
 
-  render() {
-    const t = theme();
-    const workingRows = this.running.map((row) => mutedRow(t, workerText(row)));
-    const budgetList = this.budgets.map((row) => budgetRow(t, row));
-    const loose = this.allLooseItems();
-    const looseRows = loose.map((item) => mutedRow(t, item.line));
-    const looseError = [
-      this.agentsError,
-      this.gitError,
-      this.storeError,
-      this.logsError,
-    ]
-      .filter((value) => value)
-      .join(" · ");
-    const stale = this.budgets.some((row) => row.stale);
+  /** Take the shared model lock, stealing it only when it is stale. */
+  async acquireModelLock(now) {
+    const text = JSON.stringify({ pid: 0, startedMs: now });
+    try {
+      await writeTextFile(LOCK, text, null);
+      return LOCK;
+    } catch {
+      /* already exists: read it and decide whether it is stale */
+    }
 
-    // The scrollbar sits on an inner flex_1/min_h(0) list, as in the built-in
-    // agents mod; on the size_full root it hangs `herdr-app check`.
-    return v_flex()
-      .id("herdr-status")
-      .size_full()
-      .bg(t.surface)
-      .text_size(12)
-      .text_color(t.foreground)
-      .child(
-        v_flex()
-          .id("herdr-status-body")
-          .flex_1()
-          .min_h(0)
-          .p(10)
-          .gap(12)
-          .overflow_y_scrollbar()
-          .children([
-            section(
-              t,
-              "workers",
-              "Workers",
-              this.running.length,
-              workingRows,
-              "No running workers",
-              this.workersError,
-            ),
-            section(
-              t,
-              "budgets",
-              stale ? "Budgets (stale)" : "Budgets",
-              this.budgets.length,
-              budgetList,
-              "No budget data",
-              this.budgetError,
-            ),
-            section(
-              t,
-              "loose-ends",
-              "Loose ends",
-              loose.length,
-              looseRows,
-              "Nothing pending",
-              looseError,
-            ),
-          ]),
+    let current;
+    try {
+      current = await readTextFile(LOCK);
+    } catch {
+      return null;
+    }
+    if (!lockIsStale(current, now)) return null;
+
+    try {
+      await writeTextFile(LOCK, text, current);
+      return LOCK;
+    } catch {
+      return null;
+    }
+  }
+
+  /** After each loose refresh, run at most one queued analysis. */
+  runJobs(cx) {
+    if (this.jobRunning) return;
+    this.jobRunning = true;
+    cx.spawn(async (cx) => {
+      let lock = null;
+      try {
+        const survivor = await exec("/usr/bin/pgrep", ["-f", "mlx_lm.generate"]).catch(() => null);
+        if (survivor && survivor.code === 0) return;
+
+        lock = await this.acquireModelLock(Date.now());
+        if (!lock) return;
+
+        const current = await this.commitStore((store) => store);
+        if (!current) return;
+        const picked = nextJob(current, false);
+        if (!picked) return;
+
+        const removed = await this.commitStore((store) =>
+          withoutJob(store, picked.job),
+        );
+        if (!removed) return;
+        await this.runDeferralJob(picked.job, cx);
+      } catch (caught) {
+        this.analysisError = `analysis: ${errorText(caught)}`;
+      } finally {
+        if (lock) await exec("/bin/rm", ["-f", lock]).catch(() => null);
+        this.jobRunning = false;
+        this.analyzingAddress = null;
+        cx.notify();
+      }
+    });
+  }
+
+  /**
+   * Analyze one agent turn locally.
+   *
+   * The screen and raw model stdout stay in local variables: only redacted
+   * ledger items are persisted.
+   */
+  async runDeferralJob(job, cx) {
+    this.analyzingAddress = job.address;
+    this.analysisError = null;
+    cx.notify();
+
+    let read;
+    try {
+      read = await hc(["read", job.address, "--lines", "0"]);
+    } catch {
+      this.analysisError = `read ${job.address}: failed`;
+      return;
+    }
+    if (read.code !== 0) {
+      this.analysisError = `read ${job.address}: exit ${read.code}`;
+      return;
+    }
+    if (!prefilter(read.stdout)) return;
+
+    const prompt = buildPrompt(read.stdout);
+    let result;
+    try {
+      result = await exec(
+        "/usr/bin/env",
+        [
+          "HF_HUB_OFFLINE=1",
+          MODEL_BIN,
+          "--model", MODEL_ID,
+          "--chat-template-config", MODEL_TEMPLATE,
+          "--max-tokens", "600",
+          "--temp", "0.1",
+          "--prompt", prompt,
+        ],
+        { timeout: MODEL_TIMEOUT_MS },
       );
+    } catch {
+      this.analysisError = "model: could not start";
+      return;
+    }
+
+    if (result.code !== 0) {
+      const stderr =
+        typeof result.stderr === "string" ? result.stderr.toLowerCase() : "";
+      const notCached = CACHE_MISS.some((needle) => stderr.includes(needle.toLowerCase()));
+      this.analysisError = notCached ? "model not cached" : `model: exit ${result.code}`;
+      return;
+    }
+
+    const parsed = parseModelOutput(result.stdout);
+    if (parsed.error) {
+      this.analysisError = `model: ${parsed.error}`;
+      return;
+    }
+    if (parsed.items.length === 0) return;
+
+    const now = Date.now();
+    const saved = await this.commitStore((store) => {
+      let items = store.items;
+      for (const entry of parsed.items) {
+        items = merge(
+          items,
+          {
+            address: job.address,
+            turn: job.turn,
+            kind: entry.kind,
+            what: entry.what,
+            createdMs: job.createdMs,
+          },
+          now,
+        );
+      }
+      return { ...store, items };
+    });
+    if (saved) await this.publish();
+  }
+
+  markDeferralDone(item, cx) {
+    this.undoUntil.set(item.key, Date.now() + UNDO_MS);
+    this.sendConfirm = null;
+    this.sendError = null;
+    cx.spawn(async (cx) => {
+      await this.commitStore((store) => {
+        if (!store.items.some((entry) => entry.key === item.key)) return store;
+        return {
+          ...store,
+          items: setState(store.items, item.key, "done", Date.now()),
+        };
+      });
+      cx.notify();
+    });
+  }
+
+  undoDeferral(item, cx) {
+    this.undoUntil.delete(item.key);
+    this.sendConfirm = null;
+    this.sendError = null;
+    cx.spawn(async (cx) => {
+      await this.commitStore((store) => ({
+        ...store,
+        items: undo(store.items, item.key),
+      }));
+      cx.notify();
+    });
+  }
+
+  snoozeDeferral(item, cx) {
+    this.sendConfirm = null;
+    this.sendError = null;
+    cx.spawn(async (cx) => {
+      await this.commitStore((store) => {
+        const now = Date.now();
+        const current = store.items.find((entry) => entry.key === item.key);
+        if (!current) return store;
+        if (
+          current.state === "snoozed" &&
+          typeof current.untilMs === "number" &&
+          current.untilMs > now
+        ) {
+          return store;
+        }
+        return {
+          ...store,
+          items: setState(store.items, item.key, "snoozed", now, now + SNOOZE_MS),
+        };
+      });
+      cx.notify();
+    });
+  }
+
+  openSend(item, cx) {
+    this.sendConfirm = { key: item.key };
+    this.sendError = null;
+    cx.notify();
+  }
+
+  cancelSend(_item, cx) {
+    this.sendConfirm = null;
+    this.sendError = null;
+    cx.notify();
+  }
+
+  /** Re-check canSend, then let core refuse non-idle agents atomically. */
+  confirmSend(item, cx) {
+    if (this.sendBusy) return;
+    this.sendBusy = true;
+    this.sendError = null;
+    cx.spawn(async (cx) => {
+      let reason = null;
+      let sent = false;
+      try {
+        const current = this.store.items.find((entry) => entry.key === item.key);
+        if (!current) {
+          reason = "item is no longer in the ledger";
+        } else {
+          let detail = null;
+          try {
+            const result = await hc(["get", current.address, "--json"]);
+            if (result.code !== 0) {
+              reason = `agent check: exit ${result.code}`;
+            } else {
+              try {
+                const parsed = JSON.parse(result.stdout);
+                detail = Array.isArray(parsed) ? parsed[0] : parsed;
+              } catch {
+                reason = "agent check: invalid JSON";
+              }
+            }
+          } catch {
+            reason = "agent check: failed";
+          }
+
+          if (!reason) {
+            if (!detail || !canSend(current, detail)) {
+              reason = sendRefusal(current, detail);
+            } else {
+              let result;
+              try {
+                result = await hc(["send", "--if", "idle", current.address, sendText(current.what)]);
+              } catch {
+                reason = "send: failed";
+              }
+              if (result && result.code !== 0) {
+                const detailText = firstLine(result.stderr) || firstLine(result.stdout);
+                reason = `send refused${
+                  detailText ? `: ${errorText(detailText)}` : ` (exit ${result.code})`
+                }`;
+              } else if (result) {
+                sent = true;
+              }
+            }
+          }
+        }
+      } finally {
+        this.sendBusy = false;
+        if (sent) {
+          this.sendConfirm = null;
+          this.sendError = null;
+          try {
+            notify({
+              title: `Sent to ${item.address}`,
+              level: "success",
+              timeout: NOTIFY_MS,
+            });
+          } catch {
+            /* the toast mod is optional */
+          }
+        } else {
+          this.sendError = { key: item.key, text: reason ?? "send refused" };
+        }
+        cx.notify();
+      }
+    });
+  }
+
+  render() {
+    return renderPanel(theme(), {
+      running: this.running,
+      budgets: this.budgets,
+      budgetError: this.budgetError,
+      budgetStale: this.budgets.some((row) => row.stale),
+      workersError: this.workersError,
+      plainLoose: [...this.agentItems, ...this.gitItems, ...this.deadItems],
+      deferrals: deferralRows(this.store, this.undoUntil, Date.now()),
+      looseError: [
+        this.agentsError,
+        this.gitError,
+        this.storeError,
+        this.logsError,
+      ]
+        .filter((value) => value)
+        .join(" · "),
+      analyzing: this.analyzingAddress,
+      analysisError: this.analysisError,
+      sendConfirm: this.sendConfirm,
+      sendBusy: this.sendBusy,
+      sendError: this.sendError,
+      actions: {
+        done: (item, cx) => this.markDeferralDone(item, cx),
+        undo: (item, cx) => this.undoDeferral(item, cx),
+        snooze: (item, cx) => this.snoozeDeferral(item, cx),
+        send: (item, cx) => this.openSend(item, cx),
+        confirm: (item, cx) => this.confirmSend(item, cx),
+        cancel: (item, cx) => this.cancelSend(item, cx),
+      },
+    });
   }
 }

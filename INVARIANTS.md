@@ -13,20 +13,25 @@
 Kept by default; adapt `area:`/`gate_test` to this project. Drop a standing invariant only for a
 project with no user-facing surface (pure library or headless daemon), and say so in the plan if you do.
 
-### INV-1 — No silent blocking waits: user-facing blocking ops surface live progress
-area: ["<globs for code that performs perceptible blocking ops: network / subprocess / browser / IO>"]
-gate_test: tests/path/test_progress_visibility.py
+### INV-1 — Long-running work shows progress in the panel
+area: ["mod/herdr-status/**"]
+gate_test: test/pipeline.test.js
 threshold: 3
-rationale: A blocking op (network, subprocess, browser, long compute, stall-prone IO) that gives the
-  user no live feedback reads as a hang. Immediate bounded checks may be grouped under one update;
-  a supposedly short check that stalls is surfaced when it stalls. Worker/library code emits status
-  through a surface-agnostic channel; the entry point forwards it to its surface (CLI to stderr,
-  TUI to status, web to a spinner). See AGENTS.md "Progress Visibility (No Silent Waits)".
+rationale: The local model analysis can run for up to 180 seconds. A panel that
+  silently waits reads as a hang. While a job runs, the Loose ends section shows
+  "analyzing <address>…"; a failed read or model run leaves an error line (for
+  example "model not cached") instead of failing silently. See AGENTS.md
+  "Progress Visibility (No Silent Waits)".
 
 ## Project-specific invariants
 
-### INV-2 — <one-line statement of the invariant>
-area: ["path/glob/**/*.py"]
-gate_test: tests/path/test_invariant.py
+### INV-2 — Deferral analysis stays local and stores only redacted text
+area: ["mod/herdr-status/**"]
+gate_test: test/deferrals.test.js
 threshold: 3
-rationale: <why this exists; what failure it prevents>
+rationale: Deferral analysis runs the local mlx_lm model with
+  HF_HUB_OFFLINE=1, so screen text never leaves the machine and the model can
+  never trigger a download. Stored `what` is redacted and capped at 80
+  characters; screen text and raw model stdout are never persisted or logged.
+  `.logs` is created 0700. This prevents a secret-shaped value on an agent's
+  screen from reaching the ledger.

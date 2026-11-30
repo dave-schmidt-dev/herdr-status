@@ -1,26 +1,39 @@
 # herdr
 
-Local customizations for Herdr Desktop on this Mac: the Mistral Vibe launcher setup and the `herdr-status` panel. The panel shows running side-worker runs, provider allowances from Gradus, and loose ends: blocked or unread agents, unpushed or uncommitted git work, and dead side-worker markers.
+Local customizations for Herdr Desktop on this Mac: the Mistral Vibe launcher setup and the `herdr-status` panel. The panel shows running side-worker runs, provider allowances from Gradus, and loose ends: blocked or unread agents, unpushed or uncommitted git work, dead side-worker markers, and deferrals extracted locally from long agent turns.
 
 ## herdr-status panel
 
-A docked panel that only reads other state. It polls local sources on fixed timers, keeps running while its window is hidden, and writes only inside the herdr repo's `.logs/` folder:
+A docked panel that polls local sources on fixed timers, keeps running while its window is hidden, and writes only inside the herdr repo's `.logs/` folder, except for a guarded `hc send` you confirm:
 
 - **Workers** every 15 s from `side-worker status --json`, joined with `~/.agent/side-worker.json` for the Gradus provider each tool draws on.
 - **Budgets** every 120 s from Gradus's `snapshot-v2.json`. Amber below 25% left, red below 10%, null stays unknown, and a snapshot older than 15 minutes is marked stale. Reset times show as local HH:MM.
-- **Loose ends** from three sources: blocked agents over 10 minutes and unread results over 2 hours (from `hc get --json`'s `status_ms`, every 30 s), dead side-worker markers, and git repositories in live pane folders with uncommitted or unpushed work (every 120 s). Each new item posts a toast; blocked and unread items also post a macOS notification with only the agent name and minutes. The Dock badge shows the open count.
+- **Loose ends** from four sources: blocked agents over 10 minutes and unread results over 2 hours (from `hc get --json`'s `status_ms`, every 30 s), dead side-worker markers, git repositories in live pane folders with uncommitted or unpushed work (every 120 s), and deferrals (see below). Each new item posts a toast; blocked and unread items also post a macOS notification with only the agent name and minutes. The Dock badge shows the open count.
 
-The panel reads `.logs/config.json` for threshold overrides and stores the notification keys it has already reported in `.logs/ledger.json`. The same file now also holds deferral items and the analysis queue; the deferral libraries are in place but the panel does not run them yet. `.logs/` is created 0700. The ledger is written only with `writeTextFile` and its last-read `expected` text, so a stale snapshot is refused rather than overwriting another copy's state.
+The panel reads `.logs/config.json` for threshold overrides and stores notification keys, deferral items and the analysis queue in `.logs/ledger.json`. `.logs/` is created 0700. The ledger is written only with `writeTextFile` and its last-read `expected` text, so a stale snapshot is refused rather than overwriting another copy's state; a refusal re-reads once and retries.
+
+### Deferrals
+
+After an agent has been working for at least `minTurnMs` (default 5 minutes) and its turn ends `done` or `idle`, the panel reads the screen once with `hc read --lines 0`. A cheap case-insensitive phrase filter (skipped, workaround, todo, unverified, unpushed and similar) decides whether the local model runs; a screen with none of those phrases is dropped without a model call. The queue persists in the ledger, and one model run at a time is guarded by `.logs/model.lock` (stale after 300 s) plus a `pgrep` check for a survivor from a reload.
+
+The model is `~/.venvs/speech/bin/mlx_lm.generate` with `lmstudio-community/NVIDIA-Nemotron-3-Nano-30B-A3B-MLX-6bit`, thinking disabled, `--max-tokens 600`, `--temp 0.1`, a 180 s timeout, and `HF_HUB_OFFLINE=1`, so a missing model never downloads; the panel shows "model not cached". While it runs, Loose ends shows "analyzing <address>…"; failures leave an error line. Only redacted `what` text (capped at 80 characters) reaches the ledger, never the screen or raw model output.
+
+Each open row reads `<kind>: <what> · <address>` and offers:
+
+- **Done** marks the item done and shows an inline **Undo** for 10 seconds. Done items suppress the same identity for seven days.
+- **Snooze** hides it for one day.
+- **Send** opens an inline "Send to <address>?" confirmation. **Confirm** runs a fresh `hc get` and re-checks that the agent is live, has the same `created_ms` captured at analysis, and is idle; then it runs `hc send --if idle` with a fixed template around the redacted text. Core refuses atomically if the agent stopped being idle in between. There is no force flag.
+
+New due items post an in-app toast only and count toward the Dock badge. Rollback: remove the panel's layout block and the `~/.config/herdr-app/mods/herdr-status` folder (or delete `.logs/ledger.json` and a stale `.logs/model.lock`).
 
 ### Install
 
 ```sh
-ln -sfn "$HOME/Documents/Projects/herdr/mod/herdr-status" \
-  "$HOME/.config/herdr-app/mods/herdr-status"
+npm run install-mod
 herdr-app check "$HOME/.config/herdr-app/mods/herdr-status"
 ```
 
-Herdr hot-reloads the mod. `mod/herdr-status/mod.json` is `{"place":"none"}`, so the panel appears only where a layout places it.
+`install-mod` copies `mod/herdr-status/` into `~/.config/herdr-app/mods/herdr-status/` with rsync. Run it after every change. Herdr hot-reloads the copy. Do not use a symlink: Herdr's watcher never sees edits made through one, so the old build keeps running. `mod/herdr-status/mod.json` is `{"place":"none"}`, so the panel appears only where a layout places it.
 
 ### Add it to a layout
 
@@ -43,7 +56,8 @@ Use a fixed `px` width for a sidebar, or `"size": { "weight": 1 }` to share spac
 
 | Path | Purpose |
 | --- | --- |
-| `mod/herdr-status/main.js` | The view, refresh timers, notifications and badge. |
+| `mod/herdr-status/main.js` | The view wiring: refresh timers, notifications, badge, deferral jobs and actions. |
+| `mod/herdr-status/view.js` | Pure presentation helpers and row builders; no `herdr` imports. |
 | `mod/herdr-status/mod.json` | Placement (`none`: layout-owned only). |
 | `mod/herdr-status/lib/budgets.js`, `workers.js`, `loose.js` | Budget, worker and loose-end logic, with unit tests. |
 | `mod/herdr-status/lib/deferrals.js` | Phrase pre-filter, local-model prompt, output parsing and redaction. |

@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "test": "node --test test/",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "install-mod": "rsync -a --delete mod/herdr-status/ \"$HOME/.config/herdr-app/mods/herdr-status/\""
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

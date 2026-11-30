@@ -4,11 +4,13 @@ Noteworthy changes to this project, curated for humans. Changelog format:
 [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versioning:
 [SemVer 2.0.0](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.2.0] - 2026-11-30
 
 ### Added
 
-- Deferral pipeline libraries: phrase pre-filter, local-model prompt and redacted output parsing, an identity-deduplicated ledger with Done/Snooze/Undo and due selection, and a single-flight analysis queue with a model-lock staleness check and a Send guard. The panel does not run the pipeline yet.
+- The panel now runs the deferral pipeline: after a working turn of at least 5 minutes ends, it reads the screen once, pre-filters cheap deferral phrases, and runs the local Nemotron model under a single-flight lock with `HF_HUB_OFFLINE=1`. Progress shows as "analyzing <address>…"; a missing cached model shows "model not cached".
+- Deferral rows with Done (10-second Undo), Snooze 1 day, and a two-step Send confirmation that re-checks the live idle agent and then lets `hc send --if idle` refuse atomically. New due items post an in-app toast only and count toward the Dock badge.
+- Deferral pipeline libraries: phrase pre-filter, local-model prompt and redacted output parsing, an identity-deduplicated ledger with Done/Snooze/Undo and due selection, and a single-flight analysis queue with a model-lock staleness check and a Send guard.
 - The persisted store now carries deferral items and the pending analysis queue alongside the notified set.
 
 ## [0.1.0] - 2026-11-30

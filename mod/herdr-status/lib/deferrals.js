@@ -183,6 +183,14 @@ export function parseModelOutput(stdout) {
 const ASSIGNMENT =
   /\b[A-Za-z0-9_.-]*(?:api[-_]?key|private[-_]?key|secret[-_]?key|access[-_]?token|auth[-_]?token|key|token|secret|password|passwd|pwd)\b\s*["']?\s*[:=]\s*(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi;
 
+/**
+ * A password-like word followed by a bare value, as models paraphrase
+ * `password=hunter2` into "hardcoded password hunter2". The keyword stays and
+ * the value goes; a following preposition ("password in conftest.py") is kept.
+ */
+const PROSE_SECRET =
+  /\b(password|passwd|pwd|passphrase|secret)(\s+(?:is|was|of|set\s+to))?\s+(?!(?:in|for|to|from|at|on|is|was|of|and|or|the|a|an|file|field|env|variable|value)\b)[^\s,;]+/gi;
+
 const SECRET_PATTERNS = [
   /\bsk-[A-Za-z0-9_-]{8,}\b/g,
   /\bghp_[A-Za-z0-9]{16,}\b/g,
@@ -209,5 +217,9 @@ export function redact(value) {
     pattern.lastIndex = 0;
     text = text.replace(pattern, "[redacted]");
   }
+  PROSE_SECRET.lastIndex = 0;
+  text = text.replace(PROSE_SECRET, (match, word, joiner = "") =>
+    match.includes("[redacted]") ? match : `${word}${joiner} [redacted]`,
+  );
   return text.slice(0, MAX_WHAT);
 }
