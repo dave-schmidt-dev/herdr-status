@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { budgetRows } from "../mod/herdr-status/lib/budgets.js";
+import { budgetRows, splitExhausted } from "../mod/herdr-status/lib/budgets.js";
 import { DEFAULTS, withOverrides } from "../mod/herdr-status/lib/config.js";
 
 const UPDATED_AT = "2026-11-30T14:41:37.828550-05:00";
@@ -451,4 +451,18 @@ test("withOverrides merges valid values and ignores bad ones", () => {
     ...DEFAULTS,
     amberBelow: 40,
   });
+});
+
+test("splitExhausted groups 0% rows by soonest reset and keeps unknown available", () => {
+  const rows = [
+    { name: "Codex", percentLeft: 0, resetIso: "2026-11-30T20:16:00-05:00" },
+    { name: "Claude", percentLeft: 66, resetIso: null },
+    { name: "Cursor", percentLeft: 0, resetIso: null },
+    { name: "Copilot", percentLeft: 0, resetIso: "2026-11-30T19:00:00-05:00" },
+    { name: "Gemini", percentLeft: null, resetIso: null },
+  ];
+  const { available, exhausted } = splitExhausted(rows);
+  assert.deepEqual(available.map((r) => r.name), ["Claude", "Gemini"]);
+  assert.deepEqual(exhausted.map((r) => r.name), ["Copilot", "Codex", "Cursor"]);
+  assert.deepEqual(splitExhausted(undefined), { available: [], exhausted: [] });
 });

@@ -8,6 +8,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 
+import { splitExhausted } from "./lib/budgets.js";
 import { looseItems } from "./lib/loose.js";
 
 const LEVEL_COLOR = {
@@ -266,6 +267,28 @@ function budgetRow(t, row) {
     .child(div().flex_1().min_w(0).truncate().child(text));
 }
 
+/** One wrapping line for every provider at 0%, soonest reset first. */
+function exhaustedRow(t, rows) {
+  // Rows arrive sorted by reset, so providers sharing a reset are adjacent.
+  const groups = [];
+  for (const row of rows) {
+    const reset = hhmm(row.resetIso);
+    const last = groups[groups.length - 1];
+    if (last && last.reset === reset) last.names.push(row.name);
+    else groups.push({ reset, names: [row.name] });
+  }
+  const names = groups
+    .map((g) => `${g.names.join(", ")}${g.reset ? ` ${g.reset}` : ""}`)
+    .join(" · ");
+  return h_flex()
+    .gap(6)
+    .items_start()
+    .text_size(12)
+    .text_color(t.muted)
+    .child(div().mt(5).size(6).rounded(3).flex_none().bg(t.blocked))
+    .child(div().flex_1().min_w(0).child(`Out: ${names}`));
+}
+
 function actionButton(t, id, label, onClick, primary = false) {
   return h_flex()
     .id(id)
@@ -403,7 +426,9 @@ function section(t, id, title, count, rows, empty, error, note) {
  */
 export function renderPanel(t, state) {
   const workingRows = state.running.map((row) => mutedRow(t, workerText(row)));
-  const budgetList = state.budgets.map((row) => budgetRow(t, row));
+  const { available, exhausted } = splitExhausted(state.budgets);
+  const budgetList = available.map((row) => budgetRow(t, row));
+  if (exhausted.length > 0) budgetList.push(exhaustedRow(t, exhausted));
   const looseRows = state.plainLoose.map((item) => mutedRow(t, item.line));
   for (const row of state.deferrals) looseRows.push(deferralRow(t, row, state));
 
@@ -442,15 +467,6 @@ export function renderPanel(t, state) {
           ),
           section(
             t,
-            "budgets",
-            state.budgetStale ? "Budgets (stale)" : "Budgets",
-            state.budgets.length,
-            budgetList,
-            "No budget data",
-            state.budgetError,
-          ),
-          section(
-            t,
             "loose-ends",
             looseTitle,
             looseRows.length,
@@ -458,6 +474,15 @@ export function renderPanel(t, state) {
             "Nothing pending",
             state.looseError,
             note,
+          ),
+          section(
+            t,
+            "budgets",
+            state.budgetStale ? "Budgets (stale)" : "Budgets",
+            state.budgets.length,
+            budgetList,
+            "No budget data",
+            state.budgetError,
           ),
         ]),
     );
