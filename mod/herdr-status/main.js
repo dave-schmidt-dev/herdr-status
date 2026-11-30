@@ -640,33 +640,33 @@ export default class HerdrStatus extends View {
           .gap(12)
           .overflow_y_scrollbar()
           .children([
-        section(
-          t,
-          "workers",
-          "Workers",
-          this.running.length,
-          workingRows,
-          "No running workers",
-          this.workersError,
-        ),
-        section(
-          t,
-          "budgets",
-          stale ? "Budgets (stale)" : "Budgets",
-          this.budgets.length,
-          budgetList,
-          "No budget data",
-          this.budgetError,
-        ),
-        section(
-          t,
-          "loose-ends",
-          "Loose ends",
-          loose.length,
-          looseRows,
-          "Nothing pending",
-          looseError,
-        ),
+            section(
+              t,
+              "workers",
+              "Workers",
+              this.running.length,
+              workingRows,
+              "No running workers",
+              this.workersError,
+            ),
+            section(
+              t,
+              "budgets",
+              stale ? "Budgets (stale)" : "Budgets",
+              this.budgets.length,
+              budgetList,
+              "No budget data",
+              this.budgetError,
+            ),
+            section(
+              t,
+              "loose-ends",
+              "Loose ends",
+              loose.length,
+              looseRows,
+              "Nothing pending",
+              looseError,
+            ),
           ]),
       );
   }
