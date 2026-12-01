@@ -162,3 +162,28 @@ export function splitExhausted(rows) {
   exhausted.sort((a, b) => resetMs(a) - resetMs(b));
   return { available, exhausted };
 }
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/**
+ * Short local label for a reset time: "HH:MM" when it falls today, otherwise
+ * the date ("Dec 1").
+ *
+ * @param {string|null} iso reset timestamp
+ * @param {number} nowMs current time in milliseconds
+ * @returns {string} label, or "" when the timestamp is missing or invalid
+ */
+export function resetLabel(iso, nowMs) {
+  if (typeof iso !== "string" || iso === "") return "";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  const now = new Date(nowMs);
+  const sameDay =
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate();
+  if (!sameDay) return `${MONTHS[date.getMonth()]} ${date.getDate()}`;
+  const hours = String(date.getHours()).padStart(2, "0");
+  const minutes = String(date.getMinutes()).padStart(2, "0");
+  return `${hours}:${minutes}`;
+}

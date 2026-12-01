@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { budgetRows, splitExhausted } from "../mod/herdr-status/lib/budgets.js";
+import { budgetRows, resetLabel, splitExhausted } from "../mod/herdr-status/lib/budgets.js";
 import { DEFAULTS, withOverrides } from "../mod/herdr-status/lib/config.js";
 
 const UPDATED_AT = "2026-11-30T14:41:37.828550-05:00";
@@ -465,4 +465,13 @@ test("splitExhausted groups 0% rows by soonest reset and keeps unknown available
   assert.deepEqual(available.map((r) => r.name), ["Claude", "Gemini"]);
   assert.deepEqual(exhausted.map((r) => r.name), ["Copilot", "Codex", "Cursor"]);
   assert.deepEqual(splitExhausted(undefined), { available: [], exhausted: [] });
+});
+
+test("resetLabel shows the time today and the date otherwise", () => {
+  const now = new Date(2026, 10, 30, 21, 37).getTime();
+  assert.equal(resetLabel(new Date(2026, 10, 30, 22, 5).toISOString(), now), "22:05");
+  assert.equal(resetLabel(new Date(2026, 11, 1, 5, 0).toISOString(), now), "Dec 1");
+  assert.equal(resetLabel(new Date(2026, 11, 7, 6, 46).toISOString(), now), "Dec 7");
+  assert.equal(resetLabel(null, now), "");
+  assert.equal(resetLabel("nonsense", now), "");
 });

@@ -10,6 +10,7 @@ Noteworthy changes to this project, curated for humans. Changelog format:
 
 - Budgets moved to the bottom of the panel. Providers at 0% share one "Out:" line, grouped by reset time, soonest first.
 - Loose-end rows are clickable: agent and deferral rows focus that agent's pane, and git rows focus a pane open in that repository. Dead side-worker markers stay plain text.
+- Budget resets show the time when they fall today and the date ("Dec 1") otherwise.
 - `.logs/ledger.json` is set to 0600 after every write.
 - The deferral run, Done/Undo/Snooze and Send moved from `main.js` into `deferral-actions.js`, with shared paths in `paths.js`. No behavior change.
 

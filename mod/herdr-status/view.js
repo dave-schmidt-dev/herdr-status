@@ -8,7 +8,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 
-import { splitExhausted } from "./lib/budgets.js";
+import { resetLabel, splitExhausted } from "./lib/budgets.js";
 import { looseItems } from "./lib/loose.js";
 
 const LEVEL_COLOR = {
@@ -114,16 +114,6 @@ function percentText(value) {
   if (typeof value !== "number" || !Number.isFinite(value)) return "unknown";
   const rounded = Number.isInteger(value) ? String(value) : value.toFixed(1);
   return `${rounded}% left`;
-}
-
-/** Local HH:MM for a Gradus reset timestamp. */
-function hhmm(iso) {
-  if (typeof iso !== "string" || iso === "") return "";
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  const hours = String(date.getHours()).padStart(2, "0");
-  const minutes = String(date.getMinutes()).padStart(2, "0");
-  return `${hours}:${minutes}`;
 }
 
 /** The place label an `hc get` record carries. */
@@ -270,7 +260,7 @@ function headerRow(t, title, count) {
 
 function budgetRow(t, row) {
   const color = t[LEVEL_COLOR[row.level] ?? "unknown"];
-  const reset = hhmm(row.resetIso);
+  const reset = resetLabel(row.resetIso, Date.now());
   const text = `${row.name} · ${percentText(row.percentLeft)}${
     reset ? ` · reset ${reset}` : ""
   }`;
@@ -288,7 +278,7 @@ function exhaustedRow(t, rows) {
   // Rows arrive sorted by reset, so providers sharing a reset are adjacent.
   const groups = [];
   for (const row of rows) {
-    const reset = hhmm(row.resetIso);
+    const reset = resetLabel(row.resetIso, Date.now());
     const last = groups[groups.length - 1];
     if (last && last.reset === reset) last.names.push(row.name);
     else groups.push({ reset, names: [row.name] });
