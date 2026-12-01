@@ -139,8 +139,9 @@ export function budgetRows(snapshot, nowMs, cfg) {
  * Split budget rows into those with allowance left and those at 0%.
  *
  * Exhausted rows are sorted by reset time, soonest first (unknown resets
- * last), so the panel can show them on one line. Unknown percentages stay
- * with the available rows, because unknown is not empty.
+ * last), so the panel can show them on one line. Rows with an unknown
+ * percentage are dropped: a provider whose data disappears hides itself and
+ * comes back on its own once Gradus reports it again.
  *
  * @param {Array<{percentLeft: number|null, resetIso: string|null}>} rows
  * @returns {{available: Array<object>, exhausted: Array<object>}}
@@ -149,7 +150,8 @@ export function splitExhausted(rows) {
   const available = [];
   const exhausted = [];
   for (const row of Array.isArray(rows) ? rows : []) {
-    if (isFiniteNumber(row?.percentLeft) && row.percentLeft <= 0) {
+    if (!isFiniteNumber(row?.percentLeft)) continue;
+    if (row.percentLeft <= 0) {
       exhausted.push(row);
     } else {
       available.push(row);

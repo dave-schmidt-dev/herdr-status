@@ -489,7 +489,7 @@ export function renderPanel(t, state) {
             t,
             "budgets",
             state.budgetStale ? "Budgets (stale)" : "Budgets",
-            state.budgets.length,
+            available.length + exhausted.length,
             budgetList,
             "No budget data",
             state.budgetError,

@@ -453,7 +453,7 @@ test("withOverrides merges valid values and ignores bad ones", () => {
   });
 });
 
-test("splitExhausted groups 0% rows by soonest reset and keeps unknown available", () => {
+test("splitExhausted groups 0% rows by soonest reset and drops unknown rows", () => {
   const rows = [
     { name: "Codex", percentLeft: 0, resetIso: "2026-11-30T20:16:00-05:00" },
     { name: "Claude", percentLeft: 66, resetIso: null },
@@ -462,7 +462,7 @@ test("splitExhausted groups 0% rows by soonest reset and keeps unknown available
     { name: "Gemini", percentLeft: null, resetIso: null },
   ];
   const { available, exhausted } = splitExhausted(rows);
-  assert.deepEqual(available.map((r) => r.name), ["Claude", "Gemini"]);
+  assert.deepEqual(available.map((r) => r.name), ["Claude"]);
   assert.deepEqual(exhausted.map((r) => r.name), ["Copilot", "Codex", "Cursor"]);
   assert.deepEqual(splitExhausted(undefined), { available: [], exhausted: [] });
 });
