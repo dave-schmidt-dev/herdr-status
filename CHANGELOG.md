@@ -6,6 +6,12 @@ Noteworthy changes to this project, curated for humans. Changelog format:
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-30
+
+### Added
+
+- MIT license, a pre-push hook (lint and tests), and public README sections.
+
 ### Changed
 
 - Budgets moved to the bottom of the panel. Providers at 0% share one "Out:" line, grouped by reset time, soonest first.

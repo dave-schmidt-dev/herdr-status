@@ -2,7 +2,7 @@
 // run, Done/Undo/Snooze, and the guarded Send. Methods run with `this` bound
 // to the view (see the Object.assign at the end of main.js).
 
-import { exec, hc, notify, readTextFile, writeTextFile } from "herdr";
+import { exec, hc, home, notify, readTextFile, writeTextFile } from "herdr";
 
 import { buildPrompt, parseModelOutput, prefilter } from "./lib/deferrals.js";
 import { merge, setState, undo, SNOOZE_MS } from "./lib/ledger.js";
@@ -12,7 +12,7 @@ import { errorText, firstLine, sendRefusal, sendText, withoutJob } from "./view.
 
 const LOCK = LOGS + "/model.lock";
 const NOTIFY_MS = 8_000;
-const MODEL_BIN = "/Users/example/.venvs/speech/bin/mlx_lm.generate";
+const MODEL_BIN = home() + "/.venvs/speech/bin/mlx_lm.generate";
 const MODEL_ID = "lmstudio-community/NVIDIA-Nemotron-3-Nano-30B-A3B-MLX-6bit";
 const MODEL_TEMPLATE = '{"enable_thinking": false}';
 const MODEL_TIMEOUT_MS = 180000;

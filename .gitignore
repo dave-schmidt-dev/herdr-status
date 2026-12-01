@@ -5,3 +5,13 @@ node_modules/
 mod/herdr-status/gpui-kit.d.ts
 mod/herdr-status/herdr.d.ts
 mod/herdr-status/jsconfig.json
+
+# Agent-facing records stay local (public remote)
+HISTORY.md
+TASKS.md
+
+# Secrets / local state
+.env
+.env.*
+!.env.example
+*.local

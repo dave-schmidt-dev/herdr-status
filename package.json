@@ -1,5 +1,8 @@
 {
-  "name": "herdr-local",
+  "name": "herdr-status",
+  "version": "0.3.0",
+  "description": "Herdr Desktop panel for workers, provider budgets and loose ends",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "scripts": {

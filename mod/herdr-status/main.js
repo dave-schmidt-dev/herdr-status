@@ -44,7 +44,7 @@ const CONFIG = LOGS + "/config.json";
 const STORE = LOGS + "/ledger.json";
 const SNAPSHOT =
   home() + "/Library/Application Support/Gradus/Installed/snapshot-v2.json";
-const SIDE_WORKER = "/Users/example/.agent/bin/side-worker";
+const SIDE_WORKER = home() + "/.agent/bin/side-worker";
 const SIDE_WORKER_CONFIG = home() + "/.agent/side-worker.json";
 
 

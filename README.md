@@ -1,6 +1,20 @@
-# herdr
+# herdr-status
 
-Local customizations for Herdr Desktop on this Mac: the Mistral Vibe launcher setup and the `herdr-status` panel. The panel shows running side-worker runs, provider allowances from Gradus, and loose ends: blocked or unread agents, unpushed or uncommitted git work, dead side-worker markers, and deferrals extracted locally from long agent turns.
+A docked panel for [Herdr Desktop](https://herdr.dev) that shows what is running, what each AI provider allowance has left, and the loose ends that could bite you later: blocked or unread agents, uncommitted or unpushed git work, and deferrals ("left skipped", "not verified", "temporary workaround") that a local model extracts from long agent turns. The repo also holds the setup notes for launching Mistral Vibe from Herdr.
+
+## Priorities (in order)
+
+1. Nothing leaves the Mac: deferral analysis runs on a local MLX model, and stored text is redacted.
+2. Correctness of what the panel reports, so a loose end is never shown for an agent that is busy.
+3. Low overhead: cheap polling, one model run at a time.
+
+## Requirements
+
+- Herdr Desktop with mod support (tested with herdr-app 0.1.18).
+- Optional sources. Each section shows an empty or error state when its source is missing:
+  - A `side-worker` dispatcher at `~/.agent/bin/side-worker` whose `status --json` lists running workers, for the Workers section.
+  - Gradus's `snapshot-v2.json` for the Budgets section.
+  - `mlx_lm` in `~/.venvs/speech` with `lmstudio-community/NVIDIA-Nemotron-3-Nano-30B-A3B-MLX-6bit` cached, for deferrals. About 29 GB peak memory per run.
 
 ## herdr-status panel
 
@@ -71,9 +85,29 @@ Thresholds default to `amberBelow: 25`, `redBelow: 10`, `staleMs: 900000`, `bloc
 
 ## Development
 
-- `npm test` runs the unit tests (`node --test test/`).
-- `npm run lint` runs ESLint. The pre-commit hook (`.githooks/pre-commit`) runs it.
-- `spikes/` holds throwaway experiments. It is gitignored. See `HISTORY.md` for their findings.
+- `npm test` runs the unit tests (`node --test test/`). Logic lives in `mod/herdr-status/lib/`, which never imports Herdr, so it runs under plain Node.
+- `npm run lint` runs ESLint. The pre-commit hook runs lint; the pre-push hook runs lint and the tests (`git config core.hooksPath .githooks`).
+- `npm run install-mod` copies the mod into Herdr; `herdr-app check mod/herdr-status` loads it in Herdr's checker.
+
+## Versioning
+
+User-facing changes live in `CHANGELOG.md` (Keep a Changelog 1.1.0). Versions follow [SemVer 2.0.0](https://semver.org/spec/v2.0.0.html).
+
+- **Compatibility contract:** the `.logs/config.json` override keys, the `.logs/ledger.json` format (`version: 1`), and the layout block `{"mod": "herdr-status"}`.
+- **Version source:** `package.json` `version`, matched by a git tag `v<version>`.
+- **Cadence:** one version per tested milestone.
+
+## Conventions
+
+- Pure logic in `lib/` with unit tests; `main.js`, `view.js` and `deferral-actions.js` only wire Herdr calls and UI.
+- Theme tokens only, no hard-coded colours. Every interactive element has a unique `.id()`.
+- The scrollbar sits on the inner list, never the `size_full` root (on the root it hangs `herdr-app check`).
+- Install by copy, never by symlink: Herdr's watcher does not see edits through a symlink.
+- Secrets are never committed. Test fixtures that look like tokens are built at runtime.
+
+## License
+
+MIT. See `LICENSE`.
 
 ## Mistral Vibe in Herdr Desktop
 

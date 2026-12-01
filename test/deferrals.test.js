@@ -224,6 +224,7 @@ test("parseModelOutput reports errors instead of throwing", () => {
 
 const SECRETS = [
   "sk-test1234567890abcdef",
+  // Built at runtime so secret scanners do not flag the fake token.
   "ghp_" + "abcdefghijklmnopqrstuvwxyz0123456789",
   "password=hunter2",
   "token=abc123",
