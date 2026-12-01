@@ -2,6 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  isStillLoose,
+  liveContext,
   looseItems,
   parsePorcelainV2,
 } from "../mod/herdr-status/lib/loose.js";
@@ -243,4 +245,31 @@ test("parsePorcelainV2 handles clean, renamed, unmerged, ignored, and CRLF outpu
 
   assert.deepEqual(parsePorcelainV2(""), { dirty: 0, ahead: 0 });
   assert.deepEqual(parsePorcelainV2(null), { dirty: 0, ahead: 0 });
+});
+
+test("isStillLoose drops entries whose agent is working again", () => {
+  const ctx = liveContext(
+    [
+      { address: "t1", pane: "p1", status: "working" },
+      { address: "t2", pane: "p2", status: "done" },
+      { address: "t3", pane: "p3", status: "blocked" },
+      { address: "t4", pane: "p4", status: "idle" },
+    ],
+    [
+      { pane: "p1", cwd: "/repo/a/src" },
+      { pane: "p2", cwd: "/repo/b" },
+    ],
+  );
+  assert.equal(isStillLoose({ kind: "unread", address: "t1" }, ctx), false);
+  assert.equal(isStillLoose({ kind: "unread", address: "t2" }, ctx), true);
+  assert.equal(isStillLoose({ kind: "unread", address: "t4" }, ctx), false);
+  assert.equal(isStillLoose({ kind: "blocked", address: "t3" }, ctx), true);
+  assert.equal(isStillLoose({ kind: "blocked", address: "t1" }, ctx), false);
+  assert.equal(isStillLoose({ kind: "deferral", address: "t1" }, ctx), false);
+  assert.equal(isStillLoose({ kind: "deferral", address: "t4" }, ctx), true);
+  assert.equal(isStillLoose({ kind: "deferral", address: "gone" }, ctx), true);
+  assert.equal(isStillLoose({ kind: "git", top: "/repo/a" }, ctx), false);
+  assert.equal(isStillLoose({ kind: "git", top: "/repo/ab" }, ctx), true);
+  assert.equal(isStillLoose({ kind: "git", top: "/repo/b" }, ctx), true);
+  assert.equal(isStillLoose({ kind: "dead" }, ctx), true);
 });

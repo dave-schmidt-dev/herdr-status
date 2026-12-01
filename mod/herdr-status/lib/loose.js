@@ -91,3 +91,51 @@ export function parsePorcelainV2(text) {
 
   return result;
 }
+
+/**
+ * Live context for `isStillLoose`, built from `agents()` and `panes()`.
+ *
+ * @param {Array<{address: string, pane: string, status: string}>} agentsNow
+ * @param {Array<{pane: string, cwd: string|null}>} panesNow
+ * @returns {{status: Map<string, string>, workingCwds: string[]}}
+ */
+export function liveContext(agentsNow, panesNow) {
+  const status = new Map();
+  const cwdByPane = new Map();
+  for (const pane of Array.isArray(panesNow) ? panesNow : []) {
+    if (pane && typeof pane.cwd === "string") cwdByPane.set(pane.pane, pane.cwd);
+  }
+  const workingCwds = [];
+  for (const agent of Array.isArray(agentsNow) ? agentsNow : []) {
+    if (!agent || typeof agent.address !== "string") continue;
+    status.set(agent.address, agent.status);
+    const cwd = cwdByPane.get(agent.pane);
+    if (agent.status === "working" && cwd) workingCwds.push(cwd);
+  }
+  return { status, workingCwds };
+}
+
+/**
+ * Whether a loose end still needs attention right now.
+ *
+ * An agent that is working is not a loose end: blocked and unread rows hold
+ * only while the agent is still blocked or done, deferral rows hide while
+ * their agent works, and a git row hides while any agent works inside that
+ * repository. Everything else (dead markers) always shows.
+ *
+ * @param {{kind: string, address?: string, top?: string}} entry
+ * @param {{status: Map<string, string>, workingCwds: string[]}} ctx
+ * @returns {boolean}
+ */
+export function isStillLoose(entry, ctx) {
+  const status = entry.address ? ctx.status.get(entry.address) : undefined;
+  if (entry.kind === "blocked") return status === "blocked";
+  if (entry.kind === "unread") return status === "done";
+  if (entry.kind === "deferral") return status !== "working";
+  if (entry.kind === "git" && typeof entry.top === "string") {
+    return !ctx.workingCwds.some(
+      (cwd) => cwd === entry.top || cwd.startsWith(entry.top + "/"),
+    );
+  }
+  return true;
+}

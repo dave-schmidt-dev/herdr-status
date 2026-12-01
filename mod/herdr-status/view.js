@@ -152,6 +152,7 @@ export function buildAgentItems(details, config, nowMs) {
     return {
       key: `${item.kind}:${item.address}:${detail?.status_ms ?? 0}`,
       kind: item.kind,
+      address: item.address,
       app: name,
       minutes: item.minutes,
       title: blocked

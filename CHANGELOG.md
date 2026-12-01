@@ -10,6 +10,7 @@ Noteworthy changes to this project, curated for humans. Changelog format:
 
 - Budgets moved to the bottom of the panel. Providers at 0% share one "Out:" line, grouped by reset time, soonest first.
 - Loose-end rows are clickable: agent and deferral rows focus that agent's pane, and git rows focus a pane open in that repository. Dead side-worker markers stay plain text.
+- Loose ends follow live agent status: a row disappears as soon as its agent starts working again (deferral rows return when it goes idle), and a git row hides while an agent works in that repository.
 - Providers with unknown usage are hidden and reappear when Gradus reports them again.
 - Budget resets show the time when they fall today and the date ("Dec 1") otherwise.
 - `.logs/ledger.json` is set to 0600 after every write.

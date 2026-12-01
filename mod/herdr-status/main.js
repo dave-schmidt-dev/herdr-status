@@ -21,7 +21,7 @@ import {
 import { budgetRows } from "./lib/budgets.js";
 import { withOverrides } from "./lib/config.js";
 import { due } from "./lib/ledger.js";
-import { parsePorcelainV2 } from "./lib/loose.js";
+import { isStillLoose, liveContext, parsePorcelainV2 } from "./lib/loose.js";
 import { onAgents } from "./lib/pipeline.js";
 import { emptyStore, parseStore, serializeStore } from "./lib/store.js";
 import { workerRows } from "./lib/workers.js";
@@ -98,12 +98,28 @@ export default class HerdrStatus extends View {
     this.refreshGit(cx);
   }
 
-  updateBadge() {
-    const count =
-      this.agentItems.length +
-      this.gitItems.length +
-      this.deadItems.length +
-      deferralBadgeItems(this.store, Date.now()).length;
+  /**
+   * Loose ends that still need attention now. Herdr's live agent status
+   * filters out anything whose agent is working again, between refreshes.
+   */
+  currentLoose() {
+    const ctx = liveContext(agents(), panes());
+    const keep = (entry) => isStillLoose(entry, ctx);
+    const plain = [...this.agentItems, ...this.gitItems, ...this.deadItems].filter(keep);
+    const asDeferral = (item) => ({ kind: "deferral", address: item.address });
+    return {
+      plain,
+      deferrals: deferralRows(this.store, this.undoUntil, Date.now()).filter((row) =>
+        keep(asDeferral(row.item)),
+      ),
+      badgeDeferrals: deferralBadgeItems(this.store, Date.now()).filter((item) =>
+        keep(asDeferral(item)),
+      ),
+    };
+  }
+
+  updateBadge(loose = this.currentLoose()) {
+    const count = loose.plain.length + loose.badgeDeferrals.length;
     const next = count > 0 ? String(count) : null;
     if (next === this.badge) return;
     this.badge = next;
@@ -317,6 +333,7 @@ export default class HerdrStatus extends View {
             items.push({
               key: `git:${top}:${dirty}:${ahead}`,
               kind: "git",
+              top,
               title: `${repo}: ${dirty} uncommitted, ${ahead} unpushed`,
               body: top,
               level: "info",
@@ -467,14 +484,17 @@ export default class HerdrStatus extends View {
   }
 
   render() {
+    const loose = this.currentLoose();
+    // render reruns on live agent changes, so the badge follows them too.
+    if (!checking()) this.updateBadge(loose);
     return renderPanel(theme(), {
       running: this.running,
       budgets: this.budgets,
       budgetError: this.budgetError,
       budgetStale: this.budgets.some((row) => row.stale),
       workersError: this.workersError,
-      plainLoose: [...this.agentItems, ...this.gitItems, ...this.deadItems],
-      deferrals: deferralRows(this.store, this.undoUntil, Date.now()),
+      plainLoose: loose.plain,
+      deferrals: loose.deferrals,
       looseError: [
         this.agentsError,
         this.gitError,
