@@ -135,6 +135,17 @@ function cloneItems(items) {
     .map(cloneItem);
 }
 
+/** Remove Done entries whose identity suppression window has expired. */
+export function pruneDone(items, nowMs) {
+  const now = isFiniteNumber(nowMs) ? nowMs : 0;
+  return cloneItems(items).filter(
+    (item) =>
+      item.state !== "done" ||
+      !isFiniteNumber(item.doneMs) ||
+      now - item.doneMs <= DONE_SUPPRESS_MS,
+  );
+}
+
 /**
  * Fold one model result into the ledger.
  *
@@ -151,8 +162,8 @@ function cloneItems(items) {
  * @returns {Array<object>} new ledger items
  */
 export function merge(items, candidate, nowMs) {
-  const list = cloneItems(items);
   const now = isFiniteNumber(nowMs) ? nowMs : 0;
+  const list = pruneDone(items, now);
   if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) {
     return list;
   }

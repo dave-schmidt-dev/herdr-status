@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   emptyStore,
   parseStore,
+  pruneLedgers,
   serializeStore,
 } from "../mod/herdr-status/lib/store.js";
 
@@ -31,6 +32,8 @@ const JOB = {
   createdMs: 111,
   turn: 3,
   enqueuedMs: 1796053740600,
+  retries: 0,
+  notBeforeMs: null,
 };
 
 test("emptyStore has version 1 and empty sections", () => {
@@ -110,6 +113,7 @@ test("parseStore keeps valid ledger items and queue jobs", () => {
       {},
       { address: "" },
       { address: "t2", app: 42, createdMs: "now", turn: {}, enqueuedMs: null },
+      { address: "t3", retries: 2, notBeforeMs: 1796053740700 },
     ],
   });
 
@@ -125,6 +129,17 @@ test("parseStore keeps valid ledger items and queue jobs", () => {
         createdMs: null,
         turn: null,
         enqueuedMs: null,
+        retries: 0,
+        notBeforeMs: null,
+      },
+      {
+        address: "t3",
+        app: null,
+        createdMs: null,
+        turn: null,
+        enqueuedMs: null,
+        retries: 2,
+        notBeforeMs: 1796053740700,
       },
     ],
     dismissed: {},
@@ -202,4 +217,28 @@ test("dismissed loose ends survive a round trip and drop bad values", () => {
   assert.deepEqual(parseStore(text).dismissed, {
     "dead:20261123-1439-2a9e81": 1795500000000,
   });
+});
+
+test("pruneLedgers drops old keys only when no longer current", () => {
+  const now = 1_800_000_000_000;
+  const week = 7 * 24 * 60 * 60 * 1000;
+  const state = {
+    notified: {
+      old: now - week - 1,
+      current: now - week - 1,
+      recent: now - week,
+    },
+    dismissed: {
+      old: now - week - 1,
+      current: now - week - 1,
+    },
+    queue: [],
+  };
+
+  assert.deepEqual(pruneLedgers(state, [{ key: "current" }], now), {
+    ...state,
+    notified: { current: now - week - 1, recent: now - week },
+    dismissed: { current: now - week - 1 },
+  });
+  assert.deepEqual(state.notified.old, now - week - 1);
 });

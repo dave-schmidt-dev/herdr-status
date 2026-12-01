@@ -6,9 +6,22 @@ import { exec, hc, home, notify, readTextFile, writeTextFile } from "herdr";
 
 import { buildPrompt, parseModelOutput, prefilter } from "./lib/deferrals.js";
 import { merge, setState, undo, SNOOZE_MS } from "./lib/ledger.js";
-import { canSend, lockIsStale, nextJob } from "./lib/pipeline.js";
+import {
+  canSend,
+  lockIsOwned,
+  lockIsStale,
+  nextJob,
+  retryJob,
+} from "./lib/pipeline.js";
 import { LOGS } from "./paths.js";
-import { errorText, firstLine, sendRefusal, sendText, withoutJob } from "./view.js";
+import {
+  errorText,
+  firstLine,
+  scriptText,
+  sendRefusal,
+  sendText,
+  withoutJob,
+} from "./view.js";
 
 const LOCK = LOGS + "/model.lock";
 const NOTIFY_MS = 8_000;
@@ -18,14 +31,38 @@ const MODEL_TEMPLATE = '{"enable_thinking": false}';
 const MODEL_TIMEOUT_MS = 180000;
 const CACHE_MISS = ["LocalEntryNotFoundError", "offline", "not found in cache"];
 const UNDO_MS = 10_000;
+const READ_TIMEOUT_MS = 60_000;
 
 export const deferralActions = {
+  /** Toast every new item; blocked and unread also get a macOS notification. */
+  announce(item) {
+    const toast = {
+      title: item.title,
+      level: item.level,
+      timeout: NOTIFY_MS,
+    };
+    if (item.body) toast.body = item.body;
+    try {
+      notify(toast);
+    } catch {
+      /* the panel keeps working when the toast mod is unavailable */
+    }
+    if (!item.script) return;
+    const script = `display notification "${scriptText(
+      item.app || "Agent",
+    )} waiting ${item.minutes}m" with title "Herdr"`;
+    exec("/usr/bin/osascript", ["-e", script]).catch(() => null);
+  },
+
   /** Take the shared model lock, stealing it only when it is stale. */
   async acquireModelLock(now) {
-    const text = JSON.stringify({ pid: 0, startedMs: now });
+    const token = `${now}-${Math.random().toString(36).slice(2)}-${Math.random()
+      .toString(36)
+      .slice(2)}`;
+    const text = JSON.stringify({ pid: 0, startedMs: now, token });
     try {
       await writeTextFile(LOCK, text, null);
-      return LOCK;
+      return { path: LOCK, token };
     } catch {
       /* already exists: read it and decide whether it is stale */
     }
@@ -40,7 +77,7 @@ export const deferralActions = {
 
     try {
       await writeTextFile(LOCK, text, current);
-      return LOCK;
+      return { path: LOCK, token };
     } catch {
       return null;
     }
@@ -48,10 +85,12 @@ export const deferralActions = {
 
   /** After each loose refresh, run at most one queued analysis. */
   runJobs(cx) {
+    if ((this.store.queue ?? []).length === 0) return;
     if (this.jobRunning) return;
     this.jobRunning = true;
     cx.spawn(async (cx) => {
       let lock = null;
+      let claimedJob = null;
       try {
         const survivor = await exec("/usr/bin/pgrep", ["-f", "mlx_lm.generate"]).catch(() => null);
         if (survivor && survivor.code === 0) return;
@@ -61,18 +100,38 @@ export const deferralActions = {
 
         const current = await this.commitStore((store) => store);
         if (!current) return;
-        const picked = nextJob(current, false);
+        const picked = nextJob(current, false, Date.now());
         if (!picked) return;
 
-        const removed = await this.commitStore((store) =>
-          withoutJob(store, picked.job),
-        );
-        if (!removed) return;
-        await this.runDeferralJob(picked.job, cx);
+        let claimed = false;
+        const removed = await this.commitStore((store) => {
+          const next = withoutJob(store, picked.job);
+          claimed = next.queue.length < (store.queue ?? []).length;
+          return claimed ? next : store;
+        });
+        if (!removed || !claimed) return;
+        claimedJob = picked.job;
+        if ((await this.runDeferralJob(picked.job, cx)) === "retry") {
+          await this.commitStore((store) => retryJob(store, picked.job, Date.now()));
+        }
       } catch (caught) {
         this.analysisError = `analysis: ${errorText(caught)}`;
+        if (claimedJob) {
+          await this.commitStore((store) =>
+            retryJob(store, claimedJob, Date.now()),
+          );
+        }
       } finally {
-        if (lock) await exec("/bin/rm", ["-f", lock]).catch(() => null);
+        if (lock) {
+          try {
+            const current = await readTextFile(lock.path);
+            if (lockIsOwned(current, lock.token)) {
+              await exec("/bin/rm", ["-f", lock.path]).catch(() => null);
+            }
+          } catch {
+            /* A missing or unreadable lock is not ours to remove. */
+          }
+        }
         this.jobRunning = false;
         this.analyzingAddress = null;
         cx.notify();
@@ -93,16 +152,23 @@ export const deferralActions = {
 
     let read;
     try {
-      read = await hc(["read", job.address, "--lines", "0"]);
+      // hc() has no timeout option; bound the wait so a hung read cannot
+      // hold the model lock and the "analyzing" state forever.
+      read = await Promise.race([
+        hc(["read", job.address, "--lines", "0"]),
+        cx.sleep(READ_TIMEOUT_MS).then(() => {
+          throw new Error("read timed out");
+        }),
+      ]);
     } catch {
       this.analysisError = `read ${job.address}: failed`;
-      return;
+      return "retry";
     }
     if (read.code !== 0) {
       this.analysisError = `read ${job.address}: exit ${read.code}`;
-      return;
+      return "retry";
     }
-    if (!prefilter(read.stdout)) return;
+    if (!prefilter(read.stdout)) return "final";
 
     const prompt = buildPrompt(read.stdout);
     let result;
@@ -122,7 +188,7 @@ export const deferralActions = {
       );
     } catch {
       this.analysisError = "model: could not start";
-      return;
+      return "retry";
     }
 
     if (result.code !== 0) {
@@ -130,15 +196,15 @@ export const deferralActions = {
         typeof result.stderr === "string" ? result.stderr.toLowerCase() : "";
       const notCached = CACHE_MISS.some((needle) => stderr.includes(needle.toLowerCase()));
       this.analysisError = notCached ? "model not cached" : `model: exit ${result.code}`;
-      return;
+      return "retry";
     }
 
     const parsed = parseModelOutput(result.stdout);
     if (parsed.error) {
       this.analysisError = `model: ${parsed.error}`;
-      return;
+      return "final";
     }
-    if (parsed.items.length === 0) return;
+    if (parsed.items.length === 0) return "final";
 
     const now = Date.now();
     const saved = await this.commitStore((store) => {
@@ -158,7 +224,9 @@ export const deferralActions = {
       }
       return { ...store, items };
     });
-    if (saved) await this.publish();
+    if (!saved) return "retry";
+    await this.publish();
+    return "final";
   },
 
   markDeferralDone(item, cx) {
@@ -166,13 +234,25 @@ export const deferralActions = {
     this.sendConfirm = null;
     this.sendError = null;
     cx.spawn(async (cx) => {
-      await this.commitStore((store) => {
+      const saved = await this.commitStore((store) => {
         if (!store.items.some((entry) => entry.key === item.key)) return store;
         return {
           ...store,
           items: setState(store.items, item.key, "done", Date.now()),
         };
       });
+      if (!saved) {
+        this.undoUntil.delete(item.key);
+        cx.notify();
+        return;
+      }
+      cx.notify();
+    });
+    const until = this.undoUntil.get(item.key);
+    cx.spawn(async (cx) => {
+      await cx.sleep(UNDO_MS);
+      if (this.undoUntil.get(item.key) !== until) return;
+      this.undoUntil.delete(item.key);
       cx.notify();
     });
   },

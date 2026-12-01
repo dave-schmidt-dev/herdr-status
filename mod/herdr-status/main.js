@@ -9,7 +9,6 @@ import {
   exec,
   hc,
   home,
-  notify,
   panes,
   readTextFile,
   run,
@@ -20,10 +19,16 @@ import {
 
 import { budgetRows } from "./lib/budgets.js";
 import { withOverrides } from "./lib/config.js";
-import { due } from "./lib/ledger.js";
-import { isStillLoose, liveContext, parsePorcelainV2 } from "./lib/loose.js";
+import { due, pruneDone } from "./lib/ledger.js";
+import { gitRows } from "./lib/git.js";
+import { isStillLoose, liveContext } from "./lib/loose.js";
 import { onAgents } from "./lib/pipeline.js";
-import { emptyStore, parseStore, serializeStore } from "./lib/store.js";
+import {
+  emptyStore,
+  parseStore,
+  pruneLedgers,
+  serializeStore,
+} from "./lib/store.js";
 import { deadMarkerRelevant, workerRows } from "./lib/workers.js";
 import {
   buildAgentItems,
@@ -35,7 +40,6 @@ import {
   hasOwn,
   leaf,
   renderPanel,
-  scriptText,
 } from "./view.js";
 import { LOGS } from "./paths.js";
 import { deferralActions } from "./deferral-actions.js";
@@ -51,7 +55,16 @@ const SIDE_WORKER_CONFIG = home() + "/.agent/side-worker.json";
 const WORKERS_MS = 15_000;
 const AGENTS_MS = 30_000;
 const SLOW_MS = 120_000;
-const NOTIFY_MS = 8_000;
+
+/** Terminal address to the space it sits in, for readable loose-end lines. */
+function agentNames(list) {
+  const names = {};
+  for (const agent of list) {
+    const name = agent.space_name || agent.app;
+    if (typeof name === "string" && name !== "") names[agent.address] = name;
+  }
+  return names;
+}
 
 export default class HerdrStatus extends View {
   init(_props, cx) {
@@ -282,9 +295,13 @@ export default class HerdrStatus extends View {
             }
           }),
         );
+        let failed = 0;
         for (const result of results) {
-          if (result.error) error = result.error;
+          if (result.error) failed += 1;
           else details.push(...result.details);
+        }
+        if (failed > 0) {
+          error = `${failed} ${failed === 1 ? "agent" : "agents"} not checked`;
         }
       } catch (caught) {
         error = `agent details: ${errorText(caught)}`;
@@ -317,53 +334,9 @@ export default class HerdrStatus extends View {
       let error = null;
       const items = [];
       try {
-        // First pane seen in each folder, so a git row can focus it.
-        const paneByCwd = new Map();
-        for (const pane of panes()) {
-          if (typeof pane.cwd !== "string" || pane.cwd === "") continue;
-          if (!paneByCwd.has(pane.cwd)) paneByCwd.set(pane.cwd, pane.pane);
-        }
-        const tops = new Map();
-        for (const [cwd, paneId] of paneByCwd) {
-          try {
-            const result = await exec("git", ["rev-parse", "--show-toplevel"], { cwd });
-            if (result.code !== 0) continue;
-            const top = result.stdout.trim();
-            if (top !== "" && !tops.has(top)) tops.set(top, paneId);
-          } catch {
-            /* not a repository, or the folder went away */
-          }
-        }
-
-        for (const [top, paneId] of tops) {
-          try {
-            const result = await exec(
-              "git",
-              ["--no-optional-locks", "status", "--porcelain=v2", "--branch"],
-              { cwd: top },
-            );
-            if (result.code !== 0) {
-              error = `git status: ${leaf(top)} exited ${result.code}`;
-              continue;
-            }
-            const { dirty, ahead } = parsePorcelainV2(result.stdout);
-            if (dirty === 0 && ahead === 0) continue;
-            const repo = leaf(top);
-            items.push({
-              key: `git:${top}:${dirty}:${ahead}`,
-              kind: "git",
-              top,
-              title: `${repo}: ${dirty} uncommitted, ${ahead} unpushed`,
-              body: top,
-              level: "info",
-              script: false,
-              focus: paneId ? { pane: paneId } : null,
-              line: `${repo}: ${dirty} uncommitted, ${ahead} unpushed`,
-            });
-          } catch (caught) {
-            error = `git status: ${leaf(top)}: ${errorText(caught)}`;
-          }
-        }
+        const git = await gitRows(panes(), exec);
+        items.push(...git.items);
+        error = git.error;
       } catch (caught) {
         error = `git: ${errorText(caught)}`;
       } finally {
@@ -419,7 +392,9 @@ export default class HerdrStatus extends View {
       try {
         await writeTextFile(STORE, text, this.storeText);
         // writeTextFile has no mode option; keep the ledger owner-only.
-        exec("/bin/chmod", ["600", STORE]).catch(() => null);
+        if (current === null) {
+          exec("/bin/chmod", ["600", STORE]).catch(() => null);
+        }
         this.storeText = text;
         this.storeError = null;
         return next;
@@ -457,8 +432,9 @@ export default class HerdrStatus extends View {
 
     await this.ensureLogs();
     let fresh = [];
-    await this.commitStore((base) => {
-      const next = typeof advance === "function" ? advance(base) : base;
+    const saved = await this.commitStore((base) => {
+      let next = typeof advance === "function" ? advance(base) : base;
+      next.items = pruneDone(next.items, now);
       if (!next.notified || typeof next.notified !== "object") {
         next.notified = {};
       }
@@ -472,34 +448,19 @@ export default class HerdrStatus extends View {
         next.notified[item.key] = now;
         fresh.push(item);
       }
+      next = pruneLedgers(next, items, now);
       return next;
     });
 
+    if (!saved) return;
+    for (const key of this.announced.keys()) {
+      if (!hasOwn(saved.notified, key)) this.announced.delete(key);
+    }
     for (const item of fresh) {
       if (this.announced.has(item.key)) continue;
       this.announced.set(item.key, now);
       this.announce(item);
     }
-  }
-
-  /** Toast every new item; blocked and unread also get a macOS notification. */
-  announce(item) {
-    const toast = {
-      title: item.title,
-      level: item.level,
-      timeout: NOTIFY_MS,
-    };
-    if (item.body) toast.body = item.body;
-    try {
-      notify(toast);
-    } catch {
-      /* the panel keeps working when the toast mod is unavailable */
-    }
-    if (!item.script) return;
-    const script = `display notification "${scriptText(
-      item.app || "Agent",
-    )} waiting ${item.minutes}m" with title "Herdr"`;
-    exec("/usr/bin/osascript", ["-e", script]).catch(() => null);
   }
 
   render() {
@@ -513,6 +474,7 @@ export default class HerdrStatus extends View {
       budgetStale: this.budgets.some((row) => row.stale),
       workersError: this.workersError,
       plainLoose: loose.plain,
+      agentNames: agentNames(agents()),
       deferrals: loose.deferrals,
       looseError: [
         this.agentsError,

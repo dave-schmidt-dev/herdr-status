@@ -6,6 +6,7 @@ import {
   due,
   identity,
   merge,
+  pruneDone,
   setState,
   undo,
 } from "../mod/herdr-status/lib/ledger.js";
@@ -162,9 +163,23 @@ test("a Done item suppresses the same identity for seven days only", () => {
     candidate({ turn: 6 }),
     NOW + 2 * HOUR + DONE_SUPPRESS_MS + 1,
   );
-  assert.equal(after.length, 2);
-  assert.equal(after[1].state, "open");
-  assert.equal(after[1].turn, 6);
+  assert.equal(after.length, 1);
+  assert.equal(after[0].state, "open");
+  assert.equal(after[0].turn, 6);
+});
+
+test("merge drops Done entries after their suppression window", () => {
+  const first = merge([], candidate(), NOW);
+  const done = setState(first, first[0].key, "done", NOW);
+  const after = merge(
+    done,
+    candidate({ what: "test_partial_chunk skipped" }),
+    NOW + DONE_SUPPRESS_MS + 1,
+  );
+  assert.equal(after.length, 1);
+  assert.equal(after[0].identity, "skipped:test_partial_chunk");
+  assert.equal(pruneDone(done, NOW + DONE_SUPPRESS_MS).length, 1);
+  assert.equal(pruneDone(done, NOW + DONE_SUPPRESS_MS + 1).length, 0);
 });
 
 test("an active snooze absorbs a new turn but keeps its deadline", () => {

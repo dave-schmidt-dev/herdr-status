@@ -11,6 +11,8 @@ import { withOverrides } from "./config.js";
 
 /** A lock older than this is stale (AJ-5). */
 export const LOCK_STALE_MS = 300_000;
+export const MAX_JOB_RETRIES = 3;
+export const JOB_RETRY_DELAY_MS = 30_000;
 
 function isFiniteNumber(value) {
   return typeof value === "number" && Number.isFinite(value);
@@ -141,20 +143,23 @@ export function onAgents(state, agents, nowMs, cfg) {
  *
  * @param {unknown} state `{queue, ...other store fields}`
  * @param {boolean} lockHeld true while the model lock exists and is fresh
+ * @param {number} [nowMs] current time, used to honor retry backoff
  * @returns {{job: object, state: object}|null}
  */
-export function nextJob(state, lockHeld) {
+export function nextJob(state, lockHeld, nowMs = 0) {
   if (lockHeld) return null;
 
   const base =
     state && typeof state === "object" && !Array.isArray(state) ? state : {};
   const queue = Array.isArray(base.queue) ? base.queue : [];
 
+  const now = isFiniteNumber(nowMs) ? nowMs : 0;
   let index = -1;
   let oldest = Number.POSITIVE_INFINITY;
   for (let position = 0; position < queue.length; position += 1) {
     const job = queue[position];
     if (!isJob(job)) continue;
+    if (isFiniteNumber(job.notBeforeMs) && job.notBeforeMs > now) continue;
     const at = isFiniteNumber(job.enqueuedMs)
       ? job.enqueuedMs
       : Number.POSITIVE_INFINITY;
@@ -171,6 +176,39 @@ export function nextJob(state, lockHeld) {
     .map((entry) => (entry && typeof entry === "object" ? { ...entry } : entry));
 
   return { job, state: { ...base, queue: nextQueue } };
+}
+
+/**
+ * Put a failed job back in the queue with capped retries and exponential
+ * backoff. An equivalent job already queued by another refresh is preserved.
+ */
+export function retryJob(state, job, nowMs) {
+  const base =
+    state && typeof state === "object" && !Array.isArray(state) ? state : {};
+  const queue = Array.isArray(base.queue) ? base.queue : [];
+  const retries = Number.isInteger(job?.retries) && job.retries >= 0
+    ? job.retries
+    : 0;
+  if (
+    !isJob(job) ||
+    retries >= MAX_JOB_RETRIES ||
+    queue.some((entry) => isJob(entry) && turnKey(entry.address, entry.turn) === turnKey(job?.address, job?.turn))
+  ) {
+    return base;
+  }
+  const nextRetries = retries + 1;
+  const now = isFiniteNumber(nowMs) ? nowMs : 0;
+  return {
+    ...base,
+    queue: [
+      ...queue,
+      {
+        ...job,
+        retries: nextRetries,
+        notBeforeMs: now + JOB_RETRY_DELAY_MS * 2 ** (nextRetries - 1),
+      },
+    ],
+  };
 }
 
 /**
@@ -202,6 +240,26 @@ export function lockIsStale(lockText, nowMs) {
     : lock.started_ms;
   if (!isFiniteNumber(startedMs)) return true;
   return nowMs - startedMs > LOCK_STALE_MS;
+}
+
+/** True only when the parsed lock carries the caller's ownership token. */
+export function lockIsOwned(lockText, token) {
+  let lock = lockText;
+  if (typeof lockText === "string") {
+    try {
+      lock = JSON.parse(lockText.replace(/^\uFEFF/, ""));
+    } catch {
+      return false;
+    }
+  }
+  return Boolean(
+    lock &&
+      typeof lock === "object" &&
+      !Array.isArray(lock) &&
+      typeof token === "string" &&
+      token !== "" &&
+      lock.token === token,
+  );
 }
 
 /**

@@ -92,6 +92,11 @@ function normalizeQueueJob(value) {
     createdMs: finiteOrNull(value.createdMs),
     turn: normalizeTurn(value.turn),
     enqueuedMs: finiteOrNull(value.enqueuedMs),
+    retries:
+      Number.isInteger(value.retries) && value.retries >= 0
+        ? value.retries
+        : 0,
+    notBeforeMs: finiteOrNull(value.notBeforeMs),
   };
 }
 
@@ -146,4 +151,36 @@ export function serializeStore(store) {
     queue: normalizeQueue(base.queue),
     dismissed: normalizeNotified(base.dismissed),
   });
+}
+
+const LEDGER_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * Prune old notification and dismissal keys that are no longer current.
+ *
+ * @param {unknown} store store-shaped object
+ * @param {unknown} currentItems currently visible items or their keys
+ * @param {number} nowMs current time
+ * @returns {object} a store copy with bounded ledgers
+ */
+export function pruneLedgers(store, currentItems, nowMs) {
+  const base = store && typeof store === "object" ? store : {};
+  const now = isFiniteNumber(nowMs) ? nowMs : 0;
+  const currentKeys = new Set(
+    (Array.isArray(currentItems) ? currentItems : [])
+      .map((item) => (typeof item === "string" ? item : item?.key))
+      .filter((key) => typeof key === "string"),
+  );
+  const prune = (entries) =>
+    Object.fromEntries(
+      Object.entries(normalizeNotified(entries)).filter(
+        ([key, timestamp]) =>
+          currentKeys.has(key) || now - timestamp <= LEDGER_RETENTION_MS,
+      ),
+    );
+  return {
+    ...base,
+    notified: prune(base.notified),
+    dismissed: prune(base.dismissed),
+  };
 }

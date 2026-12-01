@@ -11,6 +11,26 @@ Noteworthy changes to this project, curated for humans. Changelog format:
 - Dead side-worker markers hide themselves once their clone folder is gone or
   they are more than a day old. Newer ones get a Clear button, since they have
   no terminal to open.
+- Hover text on cut-off rows, and screen-reader labels on every button and
+  clickable row.
+
+### Changed
+
+- Loose ends show the agent's space name instead of a terminal id, and
+  "analyzing" moved from the section header to the note line.
+- The "Out:" budget line puts reset times in parentheses; worker rows say
+  "last seen" and only after a minute without a heartbeat.
+- Git checks run in parallel; the ledger is made owner-only once at creation.
+
+### Fixed
+
+- The model lock is released only by the copy that holds it, and a hung
+  transcript read times out after 60 seconds.
+- Failed analyses are retried up to three times with backoff instead of lost.
+- The ledger no longer grows without limit: git loose ends keep one key per
+  repository, and old notification, dismissal and Done entries are pruned.
+- A Done that fails to save no longer shows as Done; Undo disappears on time.
+- Several failed agent checks report a count instead of only the last error.
 
 ## [0.3.0] - 2026-11-30
 

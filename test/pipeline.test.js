@@ -4,9 +4,13 @@ import assert from "node:assert/strict";
 import {
   LOCK_STALE_MS,
   canSend,
+  JOB_RETRY_DELAY_MS,
   lockIsStale,
+  lockIsOwned,
+  MAX_JOB_RETRIES,
   nextJob,
   onAgents,
+  retryJob,
 } from "../mod/herdr-status/lib/pipeline.js";
 
 const MINUTE = 60_000;
@@ -281,6 +285,25 @@ test("nextJob returns null for a held lock, an empty queue or bad state", () => 
   assert.equal(nextJob({ queue: [null, { address: "" }] }, false), null);
 });
 
+test("nextJob skips jobs until their retry backoff expires", () => {
+  const delayed = { ...jobA, retries: 1, notBeforeMs: NOW + JOB_RETRY_DELAY_MS };
+  assert.equal(nextJob({ queue: [delayed] }, false, NOW), null);
+  assert.deepEqual(nextJob({ queue: [delayed] }, false, delayed.notBeforeMs).job, delayed);
+});
+
+test("retryJob backs off, counts retries, and gives up after three retries", () => {
+  let state = { queue: [] };
+  let job = jobA;
+  for (let retries = 1; retries <= MAX_JOB_RETRIES; retries += 1) {
+    state = retryJob(state, job, NOW);
+    job = state.queue[0];
+    assert.equal(job.retries, retries);
+    assert.equal(job.notBeforeMs, NOW + JOB_RETRY_DELAY_MS * 2 ** (retries - 1));
+    state = { queue: [] };
+  }
+  assert.deepEqual(retryJob({ queue: [] }, job, NOW), { queue: [] });
+});
+
 test("lockIsStale uses a five-minute deadline and treats garbage as stale", () => {
   const stamp = (startedMs) => JSON.stringify({ pid: 123, startedMs });
 
@@ -300,6 +323,14 @@ test("lockIsStale uses a five-minute deadline and treats garbage as stale", () =
   );
   assert.equal(lockIsStale(stamp(NOW - 1000), null), true);
   assert.equal(lockIsStale({ pid: 1, startedMs: NOW - 1000 }, NOW), false);
+});
+
+test("lockIsOwned only accepts the matching ownership token", () => {
+  const lock = JSON.stringify({ startedMs: NOW, token: "copy-a" });
+  assert.equal(lockIsOwned(lock, "copy-a"), true);
+  assert.equal(lockIsOwned(lock, "copy-b"), false);
+  assert.equal(lockIsOwned("not json", "copy-a"), false);
+  assert.equal(lockIsOwned(lock, ""), false);
 });
 
 test("canSend requires a live address, the same created_ms and idle", () => {

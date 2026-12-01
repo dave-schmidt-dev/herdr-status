@@ -9,6 +9,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 
 import { resetLabel, splitExhausted } from "./lib/budgets.js";
+import { displayAddress, formatExhaustedLine } from "./lib/format.js";
 import { looseItems } from "./lib/loose.js";
 
 const LEVEL_COLOR = {
@@ -170,17 +171,18 @@ export function buildAgentItems(details, config, nowMs) {
 }
 
 /** A panel row for one deferral ledger item. */
-export function deferralItemRow(item, state) {
+export function deferralItemRow(item, state, names) {
+  const address = displayAddress(item.address, names);
   return {
     key: `deferral:${item.key}`,
     item,
     state,
     title: `Deferral ${item.kind}: ${item.what}`,
-    body: item.address,
+    body: address,
     level: "warning",
     script: false,
     focus: { terminal: item.address },
-    line: `${item.kind}: ${item.what} · ${item.address}`,
+    line: `${item.kind}: ${item.what} · ${address}`,
   };
 }
 
@@ -225,15 +227,20 @@ export function deferralBadgeItems(store, now) {
 function workerText(row) {
   const parts = [row.tool ?? "worker", row.title ?? "(untitled)", leaf(row.repo)];
   if (typeof row.elapsedS === "number") parts.push(duration(row.elapsedS));
-  if (typeof row.heartbeatAgeS === "number") {
-    parts.push(`hb ${duration(row.heartbeatAgeS)}`);
+  if (typeof row.heartbeatAgeS === "number" && row.heartbeatAgeS >= 60) {
+    parts.push(`last seen ${duration(row.heartbeatAgeS)}`);
   }
   if (row.gradus) parts.push(row.gradus);
   return parts.filter((part) => part !== "").join(" · ");
 }
 
 function mutedRow(t, text) {
-  return div().truncate().text_size(12).text_color(t.muted).child(text);
+  return div()
+    .truncate()
+    .tooltip(text)
+    .text_size(12)
+    .text_color(t.muted)
+    .child(text);
 }
 
 /**
@@ -251,12 +258,15 @@ function looseRow(t, item, state) {
       .child(
         actionButton(t, `loose-${item.key}-clear`, "Clear", (cx) =>
           state.actions.dismiss(item, cx),
+          false,
+          `Clear: ${item.line}`,
         ),
       );
   }
   if (!item.focus) return row;
   return row
     .id(`loose-${item.key}`)
+    .accessibility_label(`Open ${item.line}`)
     .cursor_pointer()
     .hover((style) => style.text_color(t.foreground))
     .on_click(() => state.actions.focus(item.focus));
@@ -288,37 +298,34 @@ function budgetRow(t, row) {
 
 /** One wrapping line for every provider at 0%, soonest reset first. */
 function exhaustedRow(t, rows) {
-  // Rows arrive sorted by reset, so providers sharing a reset are adjacent.
-  const groups = [];
-  for (const row of rows) {
-    const reset = resetLabel(row.resetIso, Date.now());
-    const last = groups[groups.length - 1];
-    if (last && last.reset === reset) last.names.push(row.name);
-    else groups.push({ reset, names: [row.name] });
-  }
-  const names = groups
-    .map((g) => `${g.names.join(", ")}${g.reset ? ` ${g.reset}` : ""}`)
-    .join(" · ");
   return h_flex()
     .gap(6)
     .items_start()
     .text_size(12)
     .text_color(t.muted)
     .child(div().mt(5).size(6).rounded(3).flex_none().bg(t.blocked))
-    .child(div().flex_1().min_w(0).child(`Out: ${names}`));
+    .child(div().flex_1().min_w(0).child(formatExhaustedLine(rows, Date.now())));
 }
 
-function actionButton(t, id, label, onClick, primary = false) {
+function actionButton(
+  t,
+  id,
+  label,
+  onClick,
+  primary = false,
+  accessibleLabel = label,
+) {
   return h_flex()
     .id(id)
-    .h(20)
-    .px(7)
+    .h(22)
+    .px(6)
     .rounded(5)
     .flex_none()
     .items_center()
     .text_size(11)
     .bg(primary ? t.solid : t.raised)
     .text_color(primary ? t.solid_foreground : t.muted)
+    .accessibility_label(accessibleLabel)
     .cursor_pointer()
     .hover((style) => style.opacity(0.85))
     .on_click((_event, cx) => onClick(cx))
@@ -331,7 +338,8 @@ function deferralRow(t, row, state) {
   const confirming = state.sendConfirm?.key === item.key;
   const busy = confirming && state.sendBusy;
   const sendError = state.sendError?.key === item.key ? state.sendError.text : null;
-  const text = row.state === "done" ? `Done · ${row.line}` : row.line;
+  const line = deferralItemRow(item, row.state, state.agentNames).line;
+  const text = row.state === "done" ? `Done · ${line}` : line;
 
   const children = [
     h_flex()
@@ -343,8 +351,10 @@ function deferralRow(t, row, state) {
           .flex_1()
           .min_w(0)
           .truncate()
+          .tooltip(text)
           .text_size(12)
           .text_color(t.muted)
+          .accessibility_label(`Open ${line}`)
           .cursor_pointer()
           .hover((style) => style.text_color(t.foreground))
           .on_click(() => state.actions.focus(row.focus))
@@ -358,12 +368,18 @@ function deferralRow(t, row, state) {
             .children([
               actionButton(t, `${id}-done`, "Done", (cx) =>
                 state.actions.done(item, cx),
+                false,
+                `Done: ${item.what}`,
               ),
               actionButton(t, `${id}-snooze`, "Snooze", (cx) =>
                 state.actions.snooze(item, cx),
+                false,
+                `Snooze: ${item.what}`,
               ),
               actionButton(t, `${id}-send`, "Send", (cx) =>
                 state.actions.send(item, cx),
+                false,
+                `Send: ${item.what}`,
               ),
             ]),
         ),
@@ -372,6 +388,8 @@ function deferralRow(t, row, state) {
         el.child(
           actionButton(t, `${id}-undo`, "Undo", (cx) =>
             state.actions.undo(item, cx),
+            false,
+            `Undo Done: ${item.what}`,
           ),
         ),
       ),
@@ -386,7 +404,7 @@ function deferralRow(t, row, state) {
         div()
           .text_size(11)
           .text_color(t.muted)
-          .child(`Send to ${item.address}?`),
+          .child(`Send to ${displayAddress(item.address, state.agentNames)}?`),
       );
     if (busy) {
       ask.child(
@@ -397,11 +415,15 @@ function deferralRow(t, row, state) {
         .child(
           actionButton(t, `${id}-yes`, "Confirm", (cx) =>
             state.actions.confirm(item, cx),
-          true),
+            true,
+            `Confirm send: ${item.what}`,
+          ),
         )
         .child(
           actionButton(t, `${id}-cancel`, "Cancel", (cx) =>
             state.actions.cancel(item, cx),
+            false,
+            `Cancel send: ${item.what}`,
           ),
         );
     }
@@ -457,10 +479,12 @@ export function renderPanel(t, state) {
 
   const note = state.analysisError
     ? { text: state.analysisError, color: t.blocked }
-    : null;
-  const looseTitle = state.analyzing
-    ? `Loose ends · analyzing ${state.analyzing}…`
-    : "Loose ends";
+    : state.analyzing
+      ? {
+          text: `analyzing ${displayAddress(state.analyzing, state.agentNames)}…`,
+          color: t.muted,
+        }
+      : null;
 
   // The scrollbar sits on an inner flex_1/min_h(0) list, as in the built-in
   // agents mod; on the size_full root it hangs `herdr-app check`.
@@ -491,7 +515,7 @@ export function renderPanel(t, state) {
           section(
             t,
             "loose-ends",
-            looseTitle,
+            "Loose ends",
             looseRows.length,
             looseRows,
             "Nothing pending",
