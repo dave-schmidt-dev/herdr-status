@@ -475,6 +475,7 @@ export default class HerdrStatus extends View {
       workersError: this.workersError,
       plainLoose: loose.plain,
       agentNames: agentNames(agents()),
+      liveAgents: agents().map((agent) => agent.address),
       deferrals: loose.deferrals,
       looseError: [
         this.agentsError,

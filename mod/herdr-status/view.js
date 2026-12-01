@@ -338,8 +338,12 @@ function deferralRow(t, row, state) {
   const confirming = state.sendConfirm?.key === item.key;
   const busy = confirming && state.sendBusy;
   const sendError = state.sendError?.key === item.key ? state.sendError.text : null;
-  const line = deferralItemRow(item, row.state, state.agentNames).line;
-  const text = row.state === "done" ? `Done · ${line}` : line;
+  const done = row.state === "done";
+  // The agent that left this loose end has exited: Send cannot reach it.
+  const ended = Array.isArray(state.liveAgents) && !state.liveAgents.includes(item.address);
+  const base = deferralItemRow(item, row.state, state.agentNames).line;
+  const line = ended ? `Ended · ${base}` : base;
+  const text = done ? `Done · ${line}` : line;
 
   const children = [
     h_flex()
@@ -354,6 +358,7 @@ function deferralRow(t, row, state) {
           .tooltip(text)
           .text_size(12)
           .text_color(t.muted)
+          .when(done, (el) => el.line_through().opacity(0.6))
           .accessibility_label(`Open ${line}`)
           .cursor_pointer()
           .hover((style) => style.text_color(t.foreground))
@@ -376,12 +381,14 @@ function deferralRow(t, row, state) {
                 false,
                 `Snooze: ${item.what}`,
               ),
-              actionButton(t, `${id}-send`, "Send", (cx) =>
-                state.actions.send(item, cx),
-                false,
-                `Send: ${item.what}`,
-              ),
-            ]),
+              ended
+                ? null
+                : actionButton(t, `${id}-send`, "Send", (cx) =>
+                    state.actions.send(item, cx),
+                    false,
+                    `Send: ${item.what}`,
+                  ),
+            ].filter(Boolean)),
         ),
       )
       .when(row.state === "done", (el) =>

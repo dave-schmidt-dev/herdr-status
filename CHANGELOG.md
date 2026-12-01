@@ -21,6 +21,8 @@ Noteworthy changes to this project, curated for humans. Changelog format:
 - The "Out:" budget line puts reset times in parentheses; worker rows say
   "last seen" and only after a minute without a heartbeat.
 - Git checks run in parallel; the ledger is made owner-only once at creation.
+- Loose ends from an agent that has exited start with "Ended" and have no
+  Send button. A Done row is struck through during its 10-second Undo window.
 
 ### Fixed
 

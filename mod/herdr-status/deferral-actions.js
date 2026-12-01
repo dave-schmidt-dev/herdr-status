@@ -154,12 +154,13 @@ export const deferralActions = {
     try {
       // hc() has no timeout option; bound the wait so a hung read cannot
       // hold the model lock and the "analyzing" state forever.
+      // The timer resolves to null rather than rejecting, so a read that wins
+      // the race leaves no unhandled rejection behind.
       read = await Promise.race([
         hc(["read", job.address, "--lines", "0"]),
-        cx.sleep(READ_TIMEOUT_MS).then(() => {
-          throw new Error("read timed out");
-        }),
+        cx.sleep(READ_TIMEOUT_MS).then(() => null),
       ]);
+      if (read === null) throw new Error("read timed out");
     } catch {
       this.analysisError = `read ${job.address}: failed`;
       return "retry";
