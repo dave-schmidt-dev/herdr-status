@@ -6,6 +6,8 @@ Noteworthy changes to this project, curated for humans. Changelog format:
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-11-30
+
 ### Added
 
 - Dead side-worker markers hide themselves once their clone folder is gone or
