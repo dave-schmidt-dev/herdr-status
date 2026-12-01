@@ -2,7 +2,8 @@
  * Persisted panel state for `.logs/ledger.json`.
  *
  * The store holds the notification set (notification key to the first time it
- * was reported), the deferral ledger items and the pending analysis queue.
+ * was reported), the deferral ledger items, the pending analysis queue and
+ * the loose ends the person cleared (key to the time they cleared it).
  * Parsing is deliberately tolerant so a missing, truncated, or hand-edited
  * file just starts each section empty.
  */
@@ -23,9 +24,9 @@ function normalizeTurn(value) {
   return null;
 }
 
-/** @returns {{version: 1, notified: Record<string, number>, items: Array<object>, queue: Array<object>}} */
+/** @returns {{version: 1, notified: Record<string, number>, items: Array<object>, queue: Array<object>, dismissed: Record<string, number>}} */
 export function emptyStore() {
-  return { version: 1, notified: {}, items: [], queue: [] };
+  return { version: 1, notified: {}, items: [], queue: [], dismissed: {} };
 }
 
 function normalizeNotified(value) {
@@ -104,7 +105,7 @@ function normalizeQueue(value) {
  * produce an empty store instead of throwing.
  *
  * @param {unknown} text file contents
- * @returns {{version: 1, notified: Record<string, number>, items: Array<object>, queue: Array<object>}}
+ * @returns {{version: 1, notified: Record<string, number>, items: Array<object>, queue: Array<object>, dismissed: Record<string, number>}}
  */
 export function parseStore(text) {
   const store = emptyStore();
@@ -125,6 +126,7 @@ export function parseStore(text) {
   store.notified = normalizeNotified(parsed.notified);
   store.items = normalizeItems(parsed.items);
   store.queue = normalizeQueue(parsed.queue);
+  store.dismissed = normalizeNotified(parsed.dismissed);
   return store;
 }
 
@@ -142,5 +144,6 @@ export function serializeStore(store) {
     notified: normalizeNotified(base.notified),
     items: normalizeItems(base.items),
     queue: normalizeQueue(base.queue),
+    dismissed: normalizeNotified(base.dismissed),
   });
 }

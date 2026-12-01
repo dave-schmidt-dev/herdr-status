@@ -104,7 +104,8 @@ export default class HerdrStatus extends View {
    */
   currentLoose() {
     const ctx = liveContext(agents(), panes());
-    const keep = (entry) => isStillLoose(entry, ctx);
+    const dismissed = this.store.dismissed ?? {};
+    const keep = (entry) => !hasOwn(dismissed, entry.key) && isStillLoose(entry, ctx);
     const plain = [...this.agentItems, ...this.gitItems, ...this.deadItems].filter(keep);
     const asDeferral = (item) => ({ kind: "deferral", address: item.address });
     return {
@@ -116,6 +117,15 @@ export default class HerdrStatus extends View {
         keep(asDeferral(item)),
       ),
     };
+  }
+
+  /** Hide a loose end with nothing to open, such as a dead worker marker. */
+  async dismissLoose(item, cx) {
+    await this.commitStore((store) => ({
+      ...store,
+      dismissed: { ...store.dismissed, [item.key]: Date.now() },
+    }));
+    cx?.notify();
   }
 
   updateBadge(loose = this.currentLoose()) {
@@ -217,6 +227,7 @@ export default class HerdrStatus extends View {
               body: [tool, leaf(row.repo)].filter(Boolean).join(" in "),
               level: "warning",
               script: false,
+              dismissible: true,
               line: [tool, "marker dead", leaf(row.repo), row.title]
                 .filter(Boolean)
                 .join(" · "),
@@ -516,6 +527,7 @@ export default class HerdrStatus extends View {
         confirm: (item, cx) => this.confirmSend(item, cx),
         cancel: (item, cx) => this.cancelSend(item, cx),
         focus: (target) => run("pane.focus", target),
+        dismiss: (item, cx) => this.dismissLoose(item, cx),
       },
     });
   }

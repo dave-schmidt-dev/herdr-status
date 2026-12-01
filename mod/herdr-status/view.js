@@ -238,10 +238,22 @@ function mutedRow(t, text) {
 
 /**
  * A loose-end line. Rows with a `focus` target ({terminal} or {pane}) are
- * clickable and jump to that agent or repository pane.
+ * clickable and jump to that agent or repository pane. Dismissible rows
+ * (dead worker markers, which have nothing to open) get a Clear button.
  */
 function looseRow(t, item, state) {
   const row = mutedRow(t, item.line);
+  if (item.dismissible) {
+    return h_flex()
+      .gap(6)
+      .items_center()
+      .child(row.flex_1().min_w(0))
+      .child(
+        actionButton(t, `loose-${item.key}-clear`, "Clear", (cx) =>
+          state.actions.dismiss(item, cx),
+        ),
+      );
+  }
   if (!item.focus) return row;
   return row
     .id(`loose-${item.key}`)

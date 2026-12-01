@@ -7,7 +7,7 @@ import {
   serializeStore,
 } from "../mod/herdr-status/lib/store.js";
 
-const EMPTY = { version: 1, notified: {}, items: [], queue: [] };
+const EMPTY = { version: 1, notified: {}, items: [], queue: [], dismissed: {} };
 
 const ITEM = {
   key: "t1:3:skipped:test_resume_after_crash",
@@ -81,13 +81,14 @@ test("parseStore keeps only finite numeric notification times", () => {
     },
     items: [],
     queue: [],
+    dismissed: {},
   });
 });
 
 test("parseStore normalizes other versions and strips a byte-order mark", () => {
   assert.deepEqual(
     parseStore('\uFEFF{"version":9,"notified":{"a":1}}'),
-    { version: 1, notified: { a: 1 }, items: [], queue: [] },
+    { version: 1, notified: { a: 1 }, items: [], queue: [], dismissed: {} },
   );
 });
 
@@ -126,6 +127,7 @@ test("parseStore keeps valid ledger items and queue jobs", () => {
         enqueuedMs: null,
       },
     ],
+    dismissed: {},
   });
 });
 
@@ -173,6 +175,7 @@ test("serializeStore writes only known sections", () => {
     notified: { "t1:blocked": 100, "t2:unread": 200 },
     items: [ITEM, ITEM],
     queue: [JOB, JOB],
+    dismissed: {},
   });
   assert.deepEqual(JSON.parse(serializeStore(null)), EMPTY);
   assert.deepEqual(JSON.parse(serializeStore({})), EMPTY);
@@ -187,6 +190,16 @@ test("serializeStore and parseStore round-trip", () => {
     },
     items: [ITEM],
     queue: [JOB],
+    dismissed: {},
   };
   assert.deepEqual(parseStore(serializeStore(store)), store);
+});
+
+test("dismissed loose ends survive a round trip and drop bad values", () => {
+  const text = serializeStore({
+    dismissed: { "dead:20261123-1439-2a9e81": 1795500000000, bad: "x" },
+  });
+  assert.deepEqual(parseStore(text).dismissed, {
+    "dead:20261123-1439-2a9e81": 1795500000000,
+  });
 });

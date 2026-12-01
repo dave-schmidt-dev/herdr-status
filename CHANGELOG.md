@@ -6,6 +6,11 @@ Noteworthy changes to this project, curated for humans. Changelog format:
 
 ## [Unreleased]
 
+### Added
+
+- A Clear button on dead side-worker markers, which have no terminal to open.
+  Cleared rows stay hidden across restarts.
+
 ## [0.3.0] - 2026-11-30
 
 ### Added
