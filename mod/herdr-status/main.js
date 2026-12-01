@@ -24,7 +24,7 @@ import { due } from "./lib/ledger.js";
 import { isStillLoose, liveContext, parsePorcelainV2 } from "./lib/loose.js";
 import { onAgents } from "./lib/pipeline.js";
 import { emptyStore, parseStore, serializeStore } from "./lib/store.js";
-import { workerRows } from "./lib/workers.js";
+import { deadMarkerRelevant, workerRows } from "./lib/workers.js";
 import {
   buildAgentItems,
   deferralBadgeItems,
@@ -216,23 +216,31 @@ export default class HerdrStatus extends View {
 
         const rows = workerRows(parsed, sideWorkerConfig, Date.now());
         running = rows.filter((row) => row.state !== "dead");
-        dead = rows
-          .filter((row) => row.state === "dead")
-          .map((row) => {
-            const tool = row.tool ?? "worker";
-            return {
-              key: `dead:${row.id}`,
-              kind: "dead",
-              title: `Dead side-worker marker: ${row.id ?? "unknown"}`,
-              body: [tool, leaf(row.repo)].filter(Boolean).join(" in "),
-              level: "warning",
-              script: false,
-              dismissible: true,
-              line: [tool, "marker dead", leaf(row.repo), row.title]
-                .filter(Boolean)
-                .join(" · "),
-            };
-          });
+        // Drop dead markers that have nothing left to act on.
+        const deadRows = [];
+        for (const row of rows.filter((r) => r.state === "dead")) {
+          let repoExists = false;
+          if (typeof row.repo === "string" && row.repo !== "") {
+            const probe = await exec("/bin/test", ["-d", row.repo]).catch(() => null);
+            repoExists = probe?.code === 0;
+          }
+          if (deadMarkerRelevant(row, repoExists)) deadRows.push(row);
+        }
+        dead = deadRows.map((row) => {
+          const tool = row.tool ?? "worker";
+          return {
+            key: `dead:${row.id}`,
+            kind: "dead",
+            title: `Dead side-worker marker: ${row.id ?? "unknown"}`,
+            body: [tool, leaf(row.repo)].filter(Boolean).join(" in "),
+            level: "warning",
+            script: false,
+            dismissible: true,
+            line: [tool, "marker dead", leaf(row.repo), row.title]
+              .filter(Boolean)
+              .join(" · "),
+          };
+        });
       } catch (caught) {
         error = `workers: ${errorText(caught)}`;
         running = [];

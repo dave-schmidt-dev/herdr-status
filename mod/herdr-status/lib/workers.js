@@ -124,3 +124,21 @@ export function workerRows(statusJson, sideWorkerConfig, nowMs) {
 
   return rows;
 }
+
+/** A dead marker older than this has nothing left to act on. */
+export const DEAD_MARKER_MAX_AGE_S = 24 * 60 * 60;
+
+/**
+ * Whether a dead side-worker marker is still worth showing. It is not once
+ * its throwaway clone is gone (the session closed it out) or once its last
+ * sign of life is more than a day old.
+ *
+ * @param {{heartbeatAgeS: number|null, elapsedS: number|null}} row dead row
+ * @param {boolean} repoExists whether the run's clone folder still exists
+ * @returns {boolean}
+ */
+export function deadMarkerRelevant(row, repoExists) {
+  if (!repoExists) return false;
+  const age = row?.heartbeatAgeS ?? row?.elapsedS;
+  return !(typeof age === "number" && age > DEAD_MARKER_MAX_AGE_S);
+}

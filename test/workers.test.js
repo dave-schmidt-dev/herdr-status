@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  deadMarkerRelevant,
   gradusFor,
   workerRows,
 } from "../mod/herdr-status/lib/workers.js";
@@ -151,4 +152,12 @@ test("gradusFor prefers config names and applies the fallback map", () => {
   assert.equal(gradusFor("vibe", { tools: { vibe: { gradus: "" } } }), null);
   assert.equal(gradusFor("vibe", { tools: { vibe: { gradus: "  " } } }), null);
   assert.equal(gradusFor("toString", CONFIG), null);
+});
+
+test("deadMarkerRelevant hides markers whose clone is gone or that are a day old", () => {
+  assert.equal(deadMarkerRelevant({ heartbeatAgeS: 60, elapsedS: 600 }, true), true);
+  assert.equal(deadMarkerRelevant({ heartbeatAgeS: 60, elapsedS: 600 }, false), false);
+  assert.equal(deadMarkerRelevant({ heartbeatAgeS: 90000, elapsedS: 90000 }, true), false);
+  assert.equal(deadMarkerRelevant({ heartbeatAgeS: null, elapsedS: 90000 }, true), false);
+  assert.equal(deadMarkerRelevant({ heartbeatAgeS: null, elapsedS: null }, true), true);
 });

@@ -8,8 +8,9 @@ Noteworthy changes to this project, curated for humans. Changelog format:
 
 ### Added
 
-- A Clear button on dead side-worker markers, which have no terminal to open.
-  Cleared rows stay hidden across restarts.
+- Dead side-worker markers hide themselves once their clone folder is gone or
+  they are more than a day old. Newer ones get a Clear button, since they have
+  no terminal to open.
 
 ## [0.3.0] - 2026-11-30
 
