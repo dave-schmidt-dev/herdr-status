@@ -147,6 +147,53 @@ export function pruneDone(items, nowMs) {
 }
 
 /**
+ * Remove open and snoozed items for `address` from earlier turns.
+ *
+ * Done items stay so their identity suppression window continues to apply.
+ *
+ * @param {unknown} items current ledger items
+ * @param {unknown} address agent address
+ * @param {unknown} turn current turn identifier
+ * @returns {Array<object>} new ledger items
+ */
+export function supersede(items, address, turn) {
+  const list = cloneItems(items);
+  const targetAddress = typeof address === "string" ? address.trim() : "";
+  if (targetAddress === "") return list;
+  const targetTurn = normalizeTurn(turn);
+
+  return list.filter(
+    (item) =>
+      item.address !== targetAddress ||
+      (item.state !== "open" && item.state !== "snoozed") ||
+      item.turn === targetTurn,
+  );
+}
+
+/**
+ * Remove open and snoozed items whose agent is no longer live.
+ *
+ * Done items stay for identity suppression. Returns the list unchanged when
+ * `liveAddresses` is empty or not an array so startup before agents load
+ * cannot wipe the ledger.
+ *
+ * @param {unknown} items current ledger items
+ * @param {unknown} liveAddresses currently live agent addresses
+ * @returns {Array<object>} new ledger items
+ */
+export function pruneEnded(items, liveAddresses) {
+  const list = cloneItems(items);
+  if (!Array.isArray(liveAddresses) || liveAddresses.length === 0) return list;
+  const live = new Set(liveAddresses);
+
+  return list.filter(
+    (item) =>
+      (item.state !== "open" && item.state !== "snoozed") ||
+      live.has(item.address),
+  );
+}
+
+/**
  * Fold one model result into the ledger.
  *
  * A candidate is `{address, turn, kind, what, createdMs, seenMs?}`. An open

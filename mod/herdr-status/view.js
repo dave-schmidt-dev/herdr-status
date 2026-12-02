@@ -9,6 +9,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 
 import { resetLabel, splitExhausted } from "./lib/budgets.js";
+import { groupDeferralRows } from "./lib/deferral-view.js";
 import { displayAddress, formatExhaustedLine } from "./lib/format.js";
 import { looseItems } from "./lib/loose.js";
 
@@ -58,26 +59,6 @@ export function scriptText(value) {
     .replace(/[\r\n]+/g, " ")
     .replace(/\\/g, "\\\\")
     .replace(/"/g, '\\"');
-}
-
-/** The fixed Send template around a redacted `what`. */
-export function sendText(what) {
-  return `Loose end from your last turn: ${what}. Please finish it or tell me why it can stay.`;
-}
-
-/** Explain a failed `canSend` pre-check with the field that failed. */
-export function sendRefusal(item, detail) {
-  if (!detail || typeof detail !== "object") return "agent is no longer running";
-  if (typeof detail.address === "string" && detail.address !== item.address) {
-    return "agent address changed";
-  }
-  if (detail.state !== "live") return "agent is no longer live";
-  if (detail.created_ms !== item.createdMs) {
-    return "agent restarted since analysis";
-  }
-  const state = detail.status?.state;
-  if (state !== "idle") return `agent is ${state ?? "not idle"}`;
-  return "agent is no longer idle";
 }
 
 /** Remove one queued job without touching the rest of the store. */
@@ -168,60 +149,6 @@ export function buildAgentItems(details, config, nowMs) {
       }m${where ? ` · ${where}` : ""}`,
     };
   });
-}
-
-/** A panel row for one deferral ledger item. */
-export function deferralItemRow(item, state, names) {
-  const address = displayAddress(item.address, names);
-  return {
-    key: `deferral:${item.key}`,
-    item,
-    state,
-    title: `Deferral ${item.kind}: ${item.what}`,
-    body: address,
-    level: "warning",
-    script: false,
-    focus: { terminal: item.address },
-    line: `${item.kind}: ${item.what} · ${address}`,
-  };
-}
-
-/** Rows visible now; Done rows only while their Undo window is live. */
-export function deferralRows(store, undoUntil, now) {
-  const rows = [];
-  for (const item of store.items ?? []) {
-    if (!item || typeof item.key !== "string") continue;
-    if (item.state === "done") {
-      const until = undoUntil.get(item.key);
-      if (typeof until === "number" && until > now) {
-        rows.push(deferralItemRow(item, "done"));
-      } else {
-        undoUntil.delete(item.key);
-      }
-      continue;
-    }
-    if (
-      item.state === "snoozed" &&
-      !(typeof item.untilMs === "number" && item.untilMs <= now)
-    ) {
-      continue;
-    }
-    rows.push(deferralItemRow(item, item.state));
-  }
-  return rows;
-}
-
-/** Deferrals counted by the badge: open, or snoozed past its deadline. */
-export function deferralBadgeItems(store, now) {
-  return (store.items ?? []).filter(
-    (item) =>
-      item &&
-      typeof item.key === "string" &&
-      (item.state === "open" ||
-        (item.state === "snoozed" &&
-          typeof item.untilMs === "number" &&
-          item.untilMs <= now)),
-  );
 }
 
 function workerText(row) {
@@ -339,10 +266,7 @@ function deferralRow(t, row, state) {
   const busy = confirming && state.sendBusy;
   const sendError = state.sendError?.key === item.key ? state.sendError.text : null;
   const done = row.state === "done";
-  // The agent that left this loose end has exited: Send cannot reach it.
-  const ended = Array.isArray(state.liveAgents) && !state.liveAgents.includes(item.address);
-  const base = deferralItemRow(item, row.state, state.agentNames).line;
-  const line = ended ? `Ended · ${base}` : base;
+  const line = row.line;
   const text = done ? `Done · ${line}` : line;
 
   const children = [
@@ -381,14 +305,12 @@ function deferralRow(t, row, state) {
                 false,
                 `Snooze: ${item.what}`,
               ),
-              ended
-                ? null
-                : actionButton(t, `${id}-send`, "Send", (cx) =>
-                    state.actions.send(item, cx),
-                    false,
-                    `Send: ${item.what}`,
-                  ),
-            ].filter(Boolean)),
+              actionButton(t, `${id}-send`, "Send", (cx) =>
+                state.actions.send(item, cx),
+                false,
+                `Send: ${item.what}`,
+              ),
+            ]),
         ),
       )
       .when(row.state === "done", (el) =>
@@ -446,6 +368,24 @@ function deferralRow(t, row, state) {
   return v_flex().id(id).gap(2).children(children);
 }
 
+function deferralGroup(t, group, state) {
+  const header = div()
+    .id(`deferral-group-${group.address}`)
+    .truncate()
+    .tooltip(group.name)
+    .text_size(11)
+    .font_semibold()
+    .text_color(t.foreground)
+    .accessibility_label(`Open ${group.name}`)
+    .cursor_pointer()
+    .hover((style) => style.opacity(0.85))
+    .on_click(() => state.actions.focus({ terminal: group.address }))
+    .child(group.name);
+  return v_flex()
+    .gap(2)
+    .children([header, ...group.rows.map((row) => deferralRow(t, row, state))]);
+}
+
 function section(t, id, title, count, rows, empty, error, note) {
   const children = [headerRow(t, title, count)];
   if (note) {
@@ -482,7 +422,10 @@ export function renderPanel(t, state) {
   const budgetList = available.map((row) => budgetRow(t, row));
   if (exhausted.length > 0) budgetList.push(exhaustedRow(t, exhausted));
   const looseRows = state.plainLoose.map((item) => looseRow(t, item, state));
-  for (const row of state.deferrals) looseRows.push(deferralRow(t, row, state));
+  for (const group of groupDeferralRows(state.deferrals, state.agentNames)) {
+    looseRows.push(deferralGroup(t, group, state));
+  }
+  const looseCount = state.plainLoose.length + state.deferrals.length;
 
   const note = state.analysisError
     ? { text: state.analysisError, color: t.blocked }
@@ -523,7 +466,7 @@ export function renderPanel(t, state) {
             t,
             "loose-ends",
             "Loose ends",
-            looseRows.length,
+            looseCount,
             looseRows,
             "Nothing pending",
             state.looseError,

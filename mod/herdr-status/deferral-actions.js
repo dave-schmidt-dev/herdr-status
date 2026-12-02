@@ -2,10 +2,26 @@
 // run, Done/Undo/Snooze, and the guarded Send. Methods run with `this` bound
 // to the view (see the Object.assign at the end of main.js).
 
-import { exec, hc, home, notify, readTextFile, writeTextFile } from "herdr";
+import {
+  agents,
+  exec,
+  hc,
+  home,
+  notify,
+  readTextFile,
+  writeTextFile,
+} from "herdr";
 
+import { sendRefusal, sendText } from "./lib/deferral-view.js";
 import { buildPrompt, parseModelOutput, prefilter } from "./lib/deferrals.js";
-import { merge, setState, undo, SNOOZE_MS } from "./lib/ledger.js";
+import {
+  merge,
+  pruneEnded,
+  setState,
+  supersede,
+  undo,
+  SNOOZE_MS,
+} from "./lib/ledger.js";
 import {
   canSend,
   lockIsOwned,
@@ -18,8 +34,6 @@ import {
   errorText,
   firstLine,
   scriptText,
-  sendRefusal,
-  sendText,
   withoutJob,
 } from "./view.js";
 
@@ -205,11 +219,12 @@ export const deferralActions = {
       this.analysisError = `model: ${parsed.error}`;
       return "final";
     }
-    if (parsed.items.length === 0) return "final";
 
     const now = Date.now();
+    const liveAddresses = agents().map((agent) => agent.address);
     const saved = await this.commitStore((store) => {
-      let items = store.items;
+      let items = supersede(store.items, job.address, job.turn);
+      items = pruneEnded(items, liveAddresses);
       for (const entry of parsed.items) {
         items = merge(
           items,

@@ -6,6 +6,11 @@ Noteworthy changes to this project, curated for humans. Changelog format:
 
 ## [Unreleased]
 
+### Changed
+
+- Deferral loose ends are grouped under each agent's space name with plain-English labels instead of raw slugs and repeated addresses.
+- A new deferral analysis replaces that agent's earlier open loose ends, and open items from exited agents are hidden and pruned.
+
 ## [0.4.0] - 2026-11-30
 
 ### Added

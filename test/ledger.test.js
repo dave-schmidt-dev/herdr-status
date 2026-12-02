@@ -7,7 +7,9 @@ import {
   identity,
   merge,
   pruneDone,
+  pruneEnded,
   setState,
+  supersede,
   undo,
 } from "../mod/herdr-status/lib/ledger.js";
 
@@ -285,4 +287,45 @@ test("due contains new items and open items after 24 hours", () => {
   const done = setState(seen, seen[0].key, "done", NOW + HOUR);
   assert.deepEqual(due(done, NOW + 10 * DAY), []);
   assert.deepEqual(due(null, NOW), []);
+});
+
+test("supersede removes older-turn open and snoozed items for that address only", () => {
+  let items = merge([], candidate({ address: "t1", turn: 3, what: "test_a skipped" }), NOW);
+  items = merge(items, candidate({ address: "t1", turn: 3, what: "test_b skipped" }), NOW);
+  items = merge(items, candidate({ address: "t1", turn: 3, what: "test_c skipped" }), NOW);
+  items = merge(items, candidate({ address: "t1", turn: 5, what: "test_d skipped" }), NOW);
+  items = merge(items, candidate({ address: "t2", turn: 3, what: "test_e skipped" }), NOW);
+
+  items = setState(items, "t1:3:skipped:test_b", "snoozed", NOW, NOW + HOUR);
+  items = setState(items, "t1:3:skipped:test_c", "done", NOW);
+
+  const next = supersede(items, "t1", 5);
+  assert.deepEqual(
+    next.map((item) => item.key),
+    [
+      "t1:3:skipped:test_c",
+      "t1:5:skipped:test_d",
+      "t2:3:skipped:test_e",
+    ],
+  );
+  assert.equal(items.length, 5);
+});
+
+test("pruneEnded removes non-live open and snoozed items, keeps done, and no-ops on empty", () => {
+  let items = merge([], candidate({ address: "t1", turn: 1, what: "test_a skipped" }), NOW);
+  items = merge(items, candidate({ address: "t2", turn: 1, what: "test_b skipped" }), NOW);
+  items = merge(items, candidate({ address: "t2", turn: 2, what: "test_c skipped" }), NOW);
+  items = merge(items, candidate({ address: "t3", turn: 1, what: "test_d skipped" }), NOW);
+
+  items = setState(items, "t2:1:skipped:test_b", "snoozed", NOW, NOW + HOUR);
+  items = setState(items, "t2:2:skipped:test_c", "done", NOW);
+
+  assert.equal(pruneEnded(items, []).length, 4);
+  assert.equal(pruneEnded(items, null).length, 4);
+
+  const pruned = pruneEnded(items, ["t1"]);
+  assert.deepEqual(
+    pruned.map((item) => item.key),
+    ["t1:1:skipped:test_a", "t2:2:skipped:test_c"],
+  );
 });

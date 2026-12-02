@@ -29,12 +29,14 @@ import {
   pruneLedgers,
   serializeStore,
 } from "./lib/store.js";
-import { deadMarkerRelevant, workerRows } from "./lib/workers.js";
 import {
-  buildAgentItems,
   deferralBadgeItems,
   deferralItemRow,
   deferralRows,
+} from "./lib/deferral-view.js";
+import { deadMarkerRelevant, workerRows } from "./lib/workers.js";
+import {
+  buildAgentItems,
   errorText,
   firstLine,
   hasOwn,
@@ -419,8 +421,9 @@ export default class HerdrStatus extends View {
    */
   async publish(nowMs, advance) {
     const now = Number.isFinite(nowMs) ? nowMs : Date.now();
+    const names = agentNames(agents());
     const deferrals = due(this.store.items, now).map((item) =>
-      deferralItemRow(item, item.state),
+      deferralItemRow(item, item.state, names),
     );
     const items = [
       ...this.agentItems,
@@ -475,7 +478,6 @@ export default class HerdrStatus extends View {
       workersError: this.workersError,
       plainLoose: loose.plain,
       agentNames: agentNames(agents()),
-      liveAgents: agents().map((agent) => agent.address),
       deferrals: loose.deferrals,
       looseError: [
         this.agentsError,

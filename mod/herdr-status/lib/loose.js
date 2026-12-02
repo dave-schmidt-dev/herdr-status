@@ -119,9 +119,9 @@ export function liveContext(agentsNow, panesNow) {
  * Whether a loose end still needs attention right now.
  *
  * An agent that is working is not a loose end: blocked and unread rows hold
- * only while the agent is still blocked or done, deferral rows hide while
- * their agent works, and a git row hides while any agent works inside that
- * repository. Everything else (dead markers) always shows.
+ * only while the agent is still blocked or done, deferral rows hold only when
+ * their agent has a live non-working status, and a git row hides while any
+ * agent works inside that repository. Everything else (dead markers) always shows.
  *
  * @param {{kind: string, address?: string, top?: string}} entry
  * @param {{status: Map<string, string>, workingCwds: string[]}} ctx
@@ -131,7 +131,7 @@ export function isStillLoose(entry, ctx) {
   const status = entry.address ? ctx.status.get(entry.address) : undefined;
   if (entry.kind === "blocked") return status === "blocked";
   if (entry.kind === "unread") return status === "done";
-  if (entry.kind === "deferral") return status !== "working";
+  if (entry.kind === "deferral") return status !== undefined && status !== "working";
   if (entry.kind === "git" && typeof entry.top === "string") {
     return !ctx.workingCwds.some(
       (cwd) => cwd === entry.top || cwd.startsWith(entry.top + "/"),

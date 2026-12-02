@@ -32,7 +32,7 @@ After an agent has been working for at least `minTurnMs` (default 5 minutes) and
 
 The model is `~/.venvs/speech/bin/mlx_lm.generate` with `lmstudio-community/NVIDIA-Nemotron-3-Nano-30B-A3B-MLX-6bit`, thinking disabled, `--max-tokens 600`, `--temp 0.1`, a 180 s timeout, and `HF_HUB_OFFLINE=1`, so a missing model never downloads; the panel shows "model not cached". While it runs, Loose ends shows "analyzing <address>…"; failures leave an error line. Only redacted `what` text (capped at 80 characters) reaches the ledger, never the screen or raw model output.
 
-Each open row reads `<kind>: <what> · <address>` and offers:
+A new analysis of an agent replaces its earlier open loose ends, and open rows from exited agents are dropped. Rows are grouped under the agent's space name with plain labels (`<Label>: <what>`), and each offers:
 
 - **Done** marks the item done and shows an inline **Undo** for 10 seconds. Done items suppress the same identity for seven days.
 - **Snooze** hides it for one day.
@@ -75,6 +75,7 @@ Use a fixed `px` width for a sidebar, or `"size": { "weight": 1 }` to share spac
 | `mod/herdr-status/mod.json` | Placement (`none`: layout-owned only). |
 | `mod/herdr-status/lib/budgets.js`, `workers.js`, `loose.js` | Budget, worker and loose-end logic, with unit tests. |
 | `mod/herdr-status/lib/deferrals.js` | Phrase pre-filter, local-model prompt, output parsing and redaction. |
+| `mod/herdr-status/lib/deferral-view.js` | Plain kind labels, deferral row formatting, grouping and send text. |
 | `mod/herdr-status/lib/ledger.js` | Deferral identities, merge, Done/Snooze/Undo and due selection. |
 | `mod/herdr-status/lib/pipeline.js` | Turn transitions, persisted analysis queue, lock staleness and Send guard. |
 | `mod/herdr-status/lib/store.js` | Tolerant persistence for the notified set, deferral items and queue. |

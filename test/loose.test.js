@@ -266,8 +266,9 @@ test("isStillLoose drops entries whose agent is working again", () => {
   assert.equal(isStillLoose({ kind: "blocked", address: "t3" }, ctx), true);
   assert.equal(isStillLoose({ kind: "blocked", address: "t1" }, ctx), false);
   assert.equal(isStillLoose({ kind: "deferral", address: "t1" }, ctx), false);
+  assert.equal(isStillLoose({ kind: "deferral", address: "t2" }, ctx), true);
   assert.equal(isStillLoose({ kind: "deferral", address: "t4" }, ctx), true);
-  assert.equal(isStillLoose({ kind: "deferral", address: "gone" }, ctx), true);
+  assert.equal(isStillLoose({ kind: "deferral", address: "gone" }, ctx), false);
   assert.equal(isStillLoose({ kind: "git", top: "/repo/a" }, ctx), false);
   assert.equal(isStillLoose({ kind: "git", top: "/repo/ab" }, ctx), true);
   assert.equal(isStillLoose({ kind: "git", top: "/repo/b" }, ctx), true);
