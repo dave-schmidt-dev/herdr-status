@@ -8,6 +8,7 @@ Noteworthy changes to this project, curated for humans. Changelog format:
 
 ### Changed
 
+- Clicking a Loose ends row also brings that session up in the main work area, switching to its space and tab; the separate Open buttons are gone.
 - Every Loose ends row now collapses to one line; clicking it expands a plain-English explanation and its actions (one row at a time).
 - Deferral and git rows offer a one-click nudge to ask an idle or finished agent to fix or commit and push, replacing the two-step Send/Confirm flow.
 - Deferral loose ends are grouped under each agent's space name with plain-English labels instead of raw slugs and repeated addresses.

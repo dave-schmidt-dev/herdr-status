@@ -78,49 +78,15 @@ function rowButtons(t, id, entry, state) {
         `Snooze 1 day: ${item.what}`,
       ),
     ];
-    if (entry.focus) {
-      buttons.push(
-        actionButton(
-          t,
-          `${id}-open`,
-          "Open",
-          () => state.actions.focus(entry.focus),
-          false,
-          `Open ${name}`,
-        ),
-      );
-    }
     return buttons;
   }
 
-  if (entry.kind === "blocked") {
-    if (!entry.focus) return [];
-    return [
-      actionButton(
-        t,
-        `${id}-open`,
-        "Open",
-        () => state.actions.focus(entry.focus),
-        true,
-        `Open ${entry.line}`,
-      ),
-    ];
-  }
+  // Clicking the row already shows the session, so there is no Open button.
+  // A blocked agent clears itself once it is answered.
+  if (entry.kind === "blocked") return [];
 
   if (entry.kind === "unread") {
     const buttons = [];
-    if (entry.focus) {
-      buttons.push(
-        actionButton(
-          t,
-          `${id}-open`,
-          "Open",
-          () => state.actions.focus(entry.focus),
-          true,
-          `Open ${entry.line}`,
-        ),
-      );
-    }
     buttons.push(
       actionButton(
         t,
@@ -146,18 +112,6 @@ function rowButtons(t, id, entry, state) {
           (cx) => state.actions.nudgeGit(entry, agent, cx),
           true,
           `Ask ${agent.name} to commit and push`,
-        ),
-      );
-    }
-    if (entry.focus) {
-      buttons.push(
-        actionButton(
-          t,
-          `${id}-open`,
-          "Open",
-          () => state.actions.focus(entry.focus),
-          !agent,
-          `Open ${entry.line}`,
         ),
       );
     }
@@ -208,7 +162,11 @@ export function looseEntryRow(t, entry, state) {
     .cursor_pointer()
     .hover((style) => style.text_color(t.foreground))
     .accessibility_label(`${expanded ? "Collapse" : "Expand"} ${entry.line}`)
-    .on_click((_event, cx) => state.actions.toggleExpand(key, cx))
+    .on_click((_event, cx) => {
+      // Opening a row also brings its session into the main work area.
+      if (!expanded && entry.focus) state.actions.focus(entry.focus);
+      state.actions.toggleExpand(key, cx);
+    })
     .child(
       div()
         .flex_none()

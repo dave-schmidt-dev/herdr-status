@@ -177,3 +177,32 @@ export function responsibleAgent(top, agentsNow, panesNow) {
 
   return null;
 }
+
+/**
+ * The Herdr command that shows a loose end's session in the main work area.
+ *
+ * `pane.focus {terminal}` only focuses a terminal block already visible in the
+ * layout, so a terminal with a pane is focused by pane id, which also selects
+ * its space and tab (as the built-in agents list does). A live terminal with
+ * no pane is peeked over the current tab. Pane targets pass through.
+ *
+ * @param {{terminal?: string, pane?: string}|null} target row focus target
+ * @param {Array<{address: string, pane?: string|null}>} agentsNow live agents
+ * @returns {{command: string, args: object}|null}
+ */
+export function focusCommand(target, agentsNow) {
+  if (!target || typeof target !== "object") return null;
+  if (typeof target.pane === "string" && target.pane !== "") {
+    return { command: "pane.focus", args: { pane: target.pane } };
+  }
+  const address = target.terminal;
+  if (typeof address !== "string" || address === "") return null;
+  const agent = (Array.isArray(agentsNow) ? agentsNow : []).find(
+    (entry) => entry && entry.address === address,
+  );
+  if (!agent) return null;
+  if (typeof agent.pane === "string" && agent.pane !== "") {
+    return { command: "pane.focus", args: { pane: agent.pane } };
+  }
+  return { command: "terminal.peek", args: { terminal: address } };
+}

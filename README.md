@@ -32,11 +32,11 @@ After an agent has been working for at least `minTurnMs` (default 5 minutes) and
 
 The model is `~/.venvs/speech/bin/mlx_lm.generate` with `lmstudio-community/NVIDIA-Nemotron-3-Nano-30B-A3B-MLX-6bit`, thinking disabled, `--max-tokens 600`, `--temp 0.1`, a 180 s timeout, and `HF_HUB_OFFLINE=1`, so a missing model never downloads; the panel shows "model not cached". While it runs, Loose ends shows "analyzing <address>…"; failures leave an error line. Only redacted `what` text (capped at 80 characters) reaches the ledger, never the screen or raw model output.
 
-A new analysis of an agent replaces its earlier open loose ends, and open rows from exited agents are dropped. Every Loose ends row (blocked, unread, git, dead marker, and grouped deferral) collapses to one muted line with a disclosure glyph; clicking a row expands a plain-English explanation and its actions (one row expanded at a time):
+A new analysis of an agent replaces its earlier open loose ends, and open rows from exited agents are dropped. Every Loose ends row (blocked, unread, git, dead marker, and grouped deferral) collapses to one muted line with a disclosure glyph; clicking a row shows that session in the main work area (selecting its space and tab, or peeking a terminal with no pane) and expands a plain-English explanation and its actions (one row expanded at a time):
 
 - **One-click nudge** (**Ask `<name>` to fix** on deferrals, **Ask `<name>` to commit and push** on git rows when an idle or finished agent is inside the repo) runs a fresh `hc get` check and sends only to an idle or finished (`done`) agent, never a busy or blocked one. It uses `hc send --if idle` when idle and `hc send` without `--force` when finished.
 - **Clear** marks a deferral done (with a 10-second **Undo**, suppressing the same identity for seven days) or dismisses a plain row.
-- **Snooze 1 day** hides a deferral for one day. **Open** focuses the row's agent or repository pane.
+- **Snooze 1 day** hides a deferral for one day.
 
 New due items post an in-app toast only and count toward the Dock badge. Rollback: remove the panel's layout block and the `~/.config/herdr-app/mods/herdr-status` folder (or delete `.logs/ledger.json` and a stale `.logs/model.lock`).
 

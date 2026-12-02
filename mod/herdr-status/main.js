@@ -22,7 +22,12 @@ import { withOverrides } from "./lib/config.js";
 import { agentNames } from "./lib/format.js";
 import { due, pruneDone } from "./lib/ledger.js";
 import { gitRows } from "./lib/git.js";
-import { isStillLoose, liveContext, responsibleAgent } from "./lib/loose.js";
+import {
+  focusCommand,
+  isStillLoose,
+  liveContext,
+  responsibleAgent,
+} from "./lib/loose.js";
 import { onAgents } from "./lib/pipeline.js";
 import {
   emptyStore,
@@ -507,7 +512,10 @@ export default class HerdrStatus extends View {
         snooze: (item, cx) => this.snoozeDeferral(item, cx),
         nudge: (item, cx) => this.nudge(item, cx),
         nudgeGit: (entry, agent, cx) => this.nudgeGit(entry, agent, cx),
-        focus: (target) => run("pane.focus", target),
+        focus: (target) => {
+          const step = focusCommand(target, agents());
+          if (step) run(step.command, step.args);
+        },
         dismiss: (item, cx) => this.dismissLoose(item, cx),
       },
     });

@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  focusCommand,
   isStillLoose,
   liveContext,
   looseItems,
@@ -302,4 +303,25 @@ test("responsibleAgent picks first idle or done agent inside top", () => {
     responsibleAgent("/repo/top", [{ address: "t5", pane: "p4", status: "blocked" }], panes),
     null,
   );
+});
+
+test("focusCommand shows a session by pane so its space and tab are selected", () => {
+  const agentsNow = [
+    { address: "t1", pane: "p1" },
+    { address: "t2", pane: null },
+  ];
+  assert.deepEqual(focusCommand({ terminal: "t1" }, agentsNow), {
+    command: "pane.focus",
+    args: { pane: "p1" },
+  });
+  assert.deepEqual(focusCommand({ terminal: "t2" }, agentsNow), {
+    command: "terminal.peek",
+    args: { terminal: "t2" },
+  });
+  assert.deepEqual(focusCommand({ pane: "p9" }, agentsNow), {
+    command: "pane.focus",
+    args: { pane: "p9" },
+  });
+  assert.equal(focusCommand({ terminal: "gone" }, agentsNow), null);
+  assert.equal(focusCommand(null, agentsNow), null);
 });
