@@ -333,7 +333,7 @@ test("lockIsOwned only accepts the matching ownership token", () => {
   assert.equal(lockIsOwned(lock, ""), false);
 });
 
-test("canSend requires a live address, the same created_ms and idle", () => {
+test("canSend requires a live address, the same created_ms, and idle or done", () => {
   const item = { address: "t1", createdMs: 111 };
   const detail = {
     address: "t1",
@@ -343,14 +343,14 @@ test("canSend requires a live address, the same created_ms and idle", () => {
   };
 
   assert.equal(canSend(item, detail), true);
+  assert.equal(
+    canSend(item, { ...detail, status: { app: "claude-code", state: "done" } }),
+    true,
+  );
 
   // An app restart or replacement changes created_ms.
   assert.equal(canSend(item, { ...detail, created_ms: 222 }), false);
   assert.equal(canSend(item, { ...detail, state: "exited" }), false);
-  assert.equal(
-    canSend(item, { ...detail, status: { app: "claude-code", state: "done" } }),
-    false,
-  );
   assert.equal(
     canSend(item, {
       ...detail,

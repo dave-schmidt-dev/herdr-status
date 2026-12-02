@@ -8,8 +8,14 @@ Noteworthy changes to this project, curated for humans. Changelog format:
 
 ### Changed
 
+- Every Loose ends row now collapses to one line; clicking it expands a plain-English explanation and its actions (one row at a time).
+- Deferral and git rows offer a one-click nudge to ask an idle or finished agent to fix or commit and push, replacing the two-step Send/Confirm flow.
 - Deferral loose ends are grouped under each agent's space name with plain-English labels instead of raw slugs and repeated addresses.
 - A new deferral analysis replaces that agent's earlier open loose ends, and open items from exited agents are hidden and pruned.
+
+### Fixed
+
+- Nudging an agent no longer refuses every finished-but-unviewed agent (`done` state).
 
 ## [0.4.0] - 2026-11-30
 

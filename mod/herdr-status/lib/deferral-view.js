@@ -106,9 +106,16 @@ export function groupDeferralRows(rows, names) {
   return groups;
 }
 
-/** The fixed Send template around a redacted `what`. */
-export function sendText(what) {
-  return `Loose end from your last turn: ${what}. Please finish it or tell me why it can stay.`;
+/** The fixed Send template around a deferral kind label and redacted `what`. */
+export function sendText(kind, what) {
+  const label = kindLabel(kind).toLowerCase();
+  const tag = label ? ` (${label})` : "";
+  return `Loose end from your last turn${tag}: ${what}. Please fix it now, or tell me in one line why it can stay.`;
+}
+
+/** The fixed Send template for uncommitted or unpushed repository work. */
+export function gitSendText(repo, dirty, ahead) {
+  return `This repo has uncommitted or unpushed work (${repo}: ${dirty} uncommitted, ${ahead} unpushed). Commit and push it following the project's rules, or tell me in one line why it should wait.`;
 }
 
 /** Explain a failed `canSend` pre-check with the field that failed. */
@@ -122,6 +129,8 @@ export function sendRefusal(item, detail) {
     return "agent restarted since analysis";
   }
   const state = detail.status?.state;
-  if (state !== "idle") return `agent is ${state ?? "not idle"}`;
-  return "agent is no longer idle";
+  if (state !== "idle" && state !== "done") {
+    return state ? `agent is ${state}` : "agent is not idle or done";
+  }
+  return "agent is no longer idle or done";
 }

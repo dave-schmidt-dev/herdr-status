@@ -19,9 +19,10 @@ import {
 
 import { budgetRows } from "./lib/budgets.js";
 import { withOverrides } from "./lib/config.js";
+import { agentNames } from "./lib/format.js";
 import { due, pruneDone } from "./lib/ledger.js";
 import { gitRows } from "./lib/git.js";
-import { isStillLoose, liveContext } from "./lib/loose.js";
+import { isStillLoose, liveContext, responsibleAgent } from "./lib/loose.js";
 import { onAgents } from "./lib/pipeline.js";
 import {
   emptyStore,
@@ -58,16 +59,6 @@ const WORKERS_MS = 15_000;
 const AGENTS_MS = 30_000;
 const SLOW_MS = 120_000;
 
-/** Terminal address to the space it sits in, for readable loose-end lines. */
-function agentNames(list) {
-  const names = {};
-  for (const agent of list) {
-    const name = agent.space_name || agent.app;
-    if (typeof name === "string" && name !== "") names[agent.address] = name;
-  }
-  return names;
-}
-
 export default class HerdrStatus extends View {
   init(_props, cx) {
     this.config = withOverrides(undefined);
@@ -89,8 +80,10 @@ export default class HerdrStatus extends View {
     this.badge = undefined;
     this.busy = { budgets: false, workers: false, loose: false, git: false };
     this.undoUntil = new Map();
-    this.sendConfirm = null;
+    this.expandedKey = null;
     this.sendBusy = false;
+    this.sendBusyKey = null;
+    this.sendSuccess = null;
     this.sendError = null;
     this.jobRunning = false;
     this.analyzingAddress = null;
@@ -140,6 +133,15 @@ export default class HerdrStatus extends View {
       ...store,
       dismissed: { ...store.dismissed, [item.key]: Date.now() },
     }));
+    cx?.notify();
+  }
+
+  toggleExpand(key, cx) {
+    const next = this.expandedKey === key ? null : key;
+    this.expandedKey = next;
+    if (next === null && this.sendSuccess?.key === key) {
+      this.sendSuccess = null;
+    }
     cx?.notify();
   }
 
@@ -243,17 +245,18 @@ export default class HerdrStatus extends View {
         }
         dead = deadRows.map((row) => {
           const tool = row.tool ?? "worker";
+          const repo = leaf(row.repo);
           return {
             key: `dead:${row.id}`,
             kind: "dead",
+            tool,
+            repo,
             title: `Dead side-worker marker: ${row.id ?? "unknown"}`,
-            body: [tool, leaf(row.repo)].filter(Boolean).join(" in "),
+            body: [tool, repo].filter(Boolean).join(" in "),
             level: "warning",
             script: false,
             dismissible: true,
-            line: [tool, "marker dead", leaf(row.repo), row.title]
-              .filter(Boolean)
-              .join(" · "),
+            line: [tool, "marker dead", repo, row.title].filter(Boolean).join(" · "),
           };
         });
       } catch (caught) {
@@ -470,6 +473,13 @@ export default class HerdrStatus extends View {
     const loose = this.currentLoose();
     // render reruns on live agent changes, so the badge follows them too.
     if (!checking()) this.updateBadge(loose);
+    const agentsNow = agents();
+    const panesNow = panes();
+    const gitAgents = Object.fromEntries(
+      loose.plain
+        .filter((item) => item.kind === "git")
+        .map((item) => [item.key, responsibleAgent(item.top, agentsNow, panesNow)]),
+    );
     return renderPanel(theme(), {
       running: this.running,
       budgets: this.budgets,
@@ -477,28 +487,26 @@ export default class HerdrStatus extends View {
       budgetStale: this.budgets.some((row) => row.stale),
       workersError: this.workersError,
       plainLoose: loose.plain,
-      agentNames: agentNames(agents()),
+      agentNames: agentNames(agentsNow),
       deferrals: loose.deferrals,
-      looseError: [
-        this.agentsError,
-        this.gitError,
-        this.storeError,
-        this.logsError,
-      ]
-        .filter((value) => value)
+      gitAgents,
+      looseError: [this.agentsError, this.gitError, this.storeError, this.logsError]
+        .filter(Boolean)
         .join(" · "),
       analyzing: this.analyzingAddress,
       analysisError: this.analysisError,
-      sendConfirm: this.sendConfirm,
+      expandedKey: this.expandedKey,
       sendBusy: this.sendBusy,
+      sendBusyKey: this.sendBusyKey,
+      sendSuccess: this.sendSuccess,
       sendError: this.sendError,
       actions: {
+        toggleExpand: (key, cx) => this.toggleExpand(key, cx),
         done: (item, cx) => this.markDeferralDone(item, cx),
         undo: (item, cx) => this.undoDeferral(item, cx),
         snooze: (item, cx) => this.snoozeDeferral(item, cx),
-        send: (item, cx) => this.openSend(item, cx),
-        confirm: (item, cx) => this.confirmSend(item, cx),
-        cancel: (item, cx) => this.cancelSend(item, cx),
+        nudge: (item, cx) => this.nudge(item, cx),
+        nudgeGit: (entry, agent, cx) => this.nudgeGit(entry, agent, cx),
         focus: (target) => run("pane.focus", target),
         dismiss: (item, cx) => this.dismissLoose(item, cx),
       },

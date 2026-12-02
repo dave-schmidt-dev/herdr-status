@@ -267,8 +267,8 @@ export function lockIsOwned(lockText, token) {
  *
  * The address must still be live, its `created_ms` must equal the value
  * captured at analysis time (an app restart or replacement changes it), and
- * its status must be idle. Core's `hc send --if idle` is the atomic backstop;
- * this is the pre-check.
+ * its status must be idle or done. Core's `hc send --if idle` (when idle) or
+ * default blocked-refusal on `hc send` (when done) is the backstop.
  *
  * @param {unknown} item ledger item with `address` and `createdMs`
  * @param {unknown} detailNow parsed `hc get <address> --json` record
@@ -304,5 +304,5 @@ export function canSend(item, detailNow) {
   if (!status || typeof status !== "object" || Array.isArray(status)) {
     return false;
   }
-  return status.state === "idle";
+  return status.state === "idle" || status.state === "done";
 }

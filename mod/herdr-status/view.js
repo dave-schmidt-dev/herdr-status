@@ -12,6 +12,7 @@ import { resetLabel, splitExhausted } from "./lib/budgets.js";
 import { groupDeferralRows } from "./lib/deferral-view.js";
 import { displayAddress, formatExhaustedLine } from "./lib/format.js";
 import { looseItems } from "./lib/loose.js";
+import { looseEntryRow } from "./loose-view.js";
 
 const LEVEL_COLOR = {
   red: "blocked",
@@ -170,35 +171,6 @@ function mutedRow(t, text) {
     .child(text);
 }
 
-/**
- * A loose-end line. Rows with a `focus` target ({terminal} or {pane}) are
- * clickable and jump to that agent or repository pane. Dismissible rows
- * (dead worker markers, which have nothing to open) get a Clear button.
- */
-function looseRow(t, item, state) {
-  const row = mutedRow(t, item.line);
-  if (item.dismissible) {
-    return h_flex()
-      .gap(6)
-      .items_center()
-      .child(row.flex_1().min_w(0))
-      .child(
-        actionButton(t, `loose-${item.key}-clear`, "Clear", (cx) =>
-          state.actions.dismiss(item, cx),
-          false,
-          `Clear: ${item.line}`,
-        ),
-      );
-  }
-  if (!item.focus) return row;
-  return row
-    .id(`loose-${item.key}`)
-    .accessibility_label(`Open ${item.line}`)
-    .cursor_pointer()
-    .hover((style) => style.text_color(t.foreground))
-    .on_click(() => state.actions.focus(item.focus));
-}
-
 function headerRow(t, title, count) {
   return h_flex()
     .gap(6)
@@ -234,140 +206,6 @@ function exhaustedRow(t, rows) {
     .child(div().flex_1().min_w(0).child(formatExhaustedLine(rows, Date.now())));
 }
 
-function actionButton(
-  t,
-  id,
-  label,
-  onClick,
-  primary = false,
-  accessibleLabel = label,
-) {
-  return h_flex()
-    .id(id)
-    .h(22)
-    .px(6)
-    .rounded(5)
-    .flex_none()
-    .items_center()
-    .text_size(11)
-    .bg(primary ? t.solid : t.raised)
-    .text_color(primary ? t.solid_foreground : t.muted)
-    .accessibility_label(accessibleLabel)
-    .cursor_pointer()
-    .hover((style) => style.opacity(0.85))
-    .on_click((_event, cx) => onClick(cx))
-    .child(label);
-}
-
-function deferralRow(t, row, state) {
-  const item = row.item;
-  const id = `deferral-${item.key}`;
-  const confirming = state.sendConfirm?.key === item.key;
-  const busy = confirming && state.sendBusy;
-  const sendError = state.sendError?.key === item.key ? state.sendError.text : null;
-  const done = row.state === "done";
-  const line = row.line;
-  const text = done ? `Done · ${line}` : line;
-
-  const children = [
-    h_flex()
-      .gap(6)
-      .items_center()
-      .child(
-        div()
-          .id(`${id}-text`)
-          .flex_1()
-          .min_w(0)
-          .truncate()
-          .tooltip(text)
-          .text_size(12)
-          .text_color(t.muted)
-          .when(done, (el) => el.line_through().opacity(0.6))
-          .accessibility_label(`Open ${line}`)
-          .cursor_pointer()
-          .hover((style) => style.text_color(t.foreground))
-          .on_click(() => state.actions.focus(row.focus))
-          .child(text),
-      )
-      .when(!confirming && row.state !== "done", (el) =>
-        el.child(
-          h_flex()
-            .gap(4)
-            .flex_none()
-            .children([
-              actionButton(t, `${id}-done`, "Done", (cx) =>
-                state.actions.done(item, cx),
-                false,
-                `Done: ${item.what}`,
-              ),
-              actionButton(t, `${id}-snooze`, "Snooze", (cx) =>
-                state.actions.snooze(item, cx),
-                false,
-                `Snooze: ${item.what}`,
-              ),
-              actionButton(t, `${id}-send`, "Send", (cx) =>
-                state.actions.send(item, cx),
-                false,
-                `Send: ${item.what}`,
-              ),
-            ]),
-        ),
-      )
-      .when(row.state === "done", (el) =>
-        el.child(
-          actionButton(t, `${id}-undo`, "Undo", (cx) =>
-            state.actions.undo(item, cx),
-            false,
-            `Undo Done: ${item.what}`,
-          ),
-        ),
-      ),
-  ];
-
-  if (confirming) {
-    const ask = h_flex()
-      .id(`${id}-confirm`)
-      .gap(6)
-      .items_center()
-      .child(
-        div()
-          .text_size(11)
-          .text_color(t.muted)
-          .child(`Send to ${displayAddress(item.address, state.agentNames)}?`),
-      );
-    if (busy) {
-      ask.child(
-        div().id(`${id}-sending`).text_size(11).text_color(t.dim).child("Sending…"),
-      );
-    } else {
-      ask
-        .child(
-          actionButton(t, `${id}-yes`, "Confirm", (cx) =>
-            state.actions.confirm(item, cx),
-            true,
-            `Confirm send: ${item.what}`,
-          ),
-        )
-        .child(
-          actionButton(t, `${id}-cancel`, "Cancel", (cx) =>
-            state.actions.cancel(item, cx),
-            false,
-            `Cancel send: ${item.what}`,
-          ),
-        );
-    }
-    children.push(ask);
-  }
-
-  if (sendError) {
-    children.push(
-      div().id(`${id}-error`).text_size(11).text_color(t.blocked).child(sendError),
-    );
-  }
-
-  return v_flex().id(id).gap(2).children(children);
-}
-
 function deferralGroup(t, group, state) {
   const header = div()
     .id(`deferral-group-${group.address}`)
@@ -383,7 +221,7 @@ function deferralGroup(t, group, state) {
     .child(group.name);
   return v_flex()
     .gap(2)
-    .children([header, ...group.rows.map((row) => deferralRow(t, row, state))]);
+    .children([header, ...group.rows.map((row) => looseEntryRow(t, row, state))]);
 }
 
 function section(t, id, title, count, rows, empty, error, note) {
@@ -421,7 +259,7 @@ export function renderPanel(t, state) {
   const { available, exhausted } = splitExhausted(state.budgets);
   const budgetList = available.map((row) => budgetRow(t, row));
   if (exhausted.length > 0) budgetList.push(exhaustedRow(t, exhausted));
-  const looseRows = state.plainLoose.map((item) => looseRow(t, item, state));
+  const looseRows = state.plainLoose.map((item) => looseEntryRow(t, item, state));
   for (const group of groupDeferralRows(state.deferrals, state.agentNames)) {
     looseRows.push(deferralGroup(t, group, state));
   }

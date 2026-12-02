@@ -11,6 +11,17 @@ export function displayAddress(address, names) {
   return typeof name === "string" && name.trim() !== "" ? name : address;
 }
 
+/** Map terminal address to space name (or app name) for readable labels. */
+export function agentNames(list) {
+  const names = {};
+  for (const agent of Array.isArray(list) ? list : []) {
+    if (!agent || typeof agent.address !== "string" || agent.address === "") continue;
+    const name = agent.space_name || agent.app;
+    if (typeof name === "string" && name !== "") names[agent.address] = name;
+  }
+  return names;
+}
+
 /** The "Out:" line: providers at 0%, grouped by reset, soonest first. */
 export function formatExhaustedLine(rows, nowMs) {
   // Rows arrive sorted by reset, so providers sharing a reset are adjacent.

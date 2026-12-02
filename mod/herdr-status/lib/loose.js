@@ -139,3 +139,41 @@ export function isStillLoose(entry, ctx) {
   }
   return true;
 }
+
+/**
+ * Find the first live idle or done agent whose pane cwd is `top` or inside `top/`.
+ *
+ * @param {string} top repository root path
+ * @param {Array<{address: string, pane: string, status: string, space_name?: string, app?: string}>} agentsNow
+ * @param {Array<{pane: string, cwd: string|null}>} panesNow
+ * @returns {{address: string, name: string}|null}
+ */
+export function responsibleAgent(top, agentsNow, panesNow) {
+  if (typeof top !== "string" || top === "") return null;
+  const cleanTop = top === "/" ? "/" : top.replace(/\/+$/, "");
+  const prefix = cleanTop === "/" ? "/" : `${cleanTop}/`;
+
+  const cwdByPane = new Map();
+  for (const pane of Array.isArray(panesNow) ? panesNow : []) {
+    if (pane && typeof pane.cwd === "string" && pane.cwd !== "") {
+      cwdByPane.set(pane.pane, pane.cwd);
+    }
+  }
+
+  for (const agent of Array.isArray(agentsNow) ? agentsNow : []) {
+    if (!agent || typeof agent.address !== "string" || agent.address === "") continue;
+    if (agent.status !== "idle" && agent.status !== "done") continue;
+    const cwd = cwdByPane.get(agent.pane);
+    if (typeof cwd !== "string" || cwd === "") continue;
+    if (cwd !== cleanTop && !cwd.startsWith(prefix)) continue;
+    const name =
+      typeof agent.space_name === "string" && agent.space_name !== ""
+        ? agent.space_name
+        : typeof agent.app === "string" && agent.app !== ""
+          ? agent.app
+          : agent.address;
+    return { address: agent.address, name };
+  }
+
+  return null;
+}

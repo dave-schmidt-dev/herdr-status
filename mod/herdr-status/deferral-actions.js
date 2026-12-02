@@ -12,7 +12,8 @@ import {
   writeTextFile,
 } from "herdr";
 
-import { sendRefusal, sendText } from "./lib/deferral-view.js";
+import { gitSendText, sendRefusal, sendText } from "./lib/deferral-view.js";
+import { agentNames, displayAddress } from "./lib/format.js";
 import { buildPrompt, parseModelOutput, prefilter } from "./lib/deferrals.js";
 import {
   merge,
@@ -33,6 +34,7 @@ import { LOGS } from "./paths.js";
 import {
   errorText,
   firstLine,
+  leaf,
   scriptText,
   withoutJob,
 } from "./view.js";
@@ -46,6 +48,91 @@ const MODEL_TIMEOUT_MS = 180000;
 const CACHE_MISS = ["LocalEntryNotFoundError", "offline", "not found in cache"];
 const UNDO_MS = 10_000;
 const READ_TIMEOUT_MS = 60_000;
+
+function spaceName(address) {
+  return displayAddress(address, agentNames(agents()));
+}
+
+async function runNudge(view, rowKey, address, name, text, checkDetail, cx) {
+  if (view.sendBusy) return;
+  view.sendBusy = true;
+  view.sendBusyKey = rowKey;
+  view.sendError = null;
+  view.sendSuccess = null;
+  cx.notify();
+
+  let reason = null;
+  let sent = false;
+  try {
+    let detail = null;
+    try {
+      const result = await hc(["get", address, "--json"]);
+      if (result.code !== 0) {
+        reason = `agent check: exit ${result.code}`;
+      } else {
+        try {
+          const parsed = JSON.parse(result.stdout);
+          detail = Array.isArray(parsed) ? parsed[0] : parsed;
+        } catch {
+          reason = "agent check: invalid JSON";
+        }
+      }
+    } catch {
+      reason = "agent check: failed";
+    }
+
+    if (!reason) {
+      reason = checkDetail(detail);
+    }
+
+    if (!reason) {
+      const args =
+        detail.status?.state === "idle"
+          ? ["send", "--if", "idle", address, text]
+          : ["send", address, text];
+      let result;
+      try {
+        result = await hc(args);
+      } catch {
+        reason = "send: failed";
+      }
+      if (result && result.code !== 0) {
+        const detailText = firstLine(result.stderr) || firstLine(result.stdout);
+        reason = `send refused${
+          detailText ? `: ${errorText(detailText)}` : ` (exit ${result.code})`
+        }`;
+      } else if (result) {
+        sent = true;
+      }
+    }
+  } finally {
+    view.sendBusy = false;
+    view.sendBusyKey = null;
+    if (sent) {
+      const stamp = { key: rowKey, text: `Sent to ${name}` };
+      view.sendError = null;
+      view.sendSuccess = stamp;
+      try {
+        notify({
+          title: `Sent to ${name}`,
+          level: "success",
+          timeout: NOTIFY_MS,
+        });
+      } catch {
+        /* the toast mod is optional */
+      }
+      cx.spawn(async (cx) => {
+        await cx.sleep(NOTIFY_MS);
+        if (view.sendSuccess !== stamp) return;
+        view.sendSuccess = null;
+        cx.notify();
+      });
+    } else {
+      view.sendError = { key: rowKey, text: reason ?? "send refused" };
+    }
+    cx.notify();
+  }
+}
 
 export const deferralActions = {
   /** Toast every new item; blocked and unread also get a macOS notification. */
@@ -247,8 +334,8 @@ export const deferralActions = {
 
   markDeferralDone(item, cx) {
     this.undoUntil.set(item.key, Date.now() + UNDO_MS);
-    this.sendConfirm = null;
     this.sendError = null;
+    this.sendSuccess = null;
     cx.spawn(async (cx) => {
       const saved = await this.commitStore((store) => {
         if (!store.items.some((entry) => entry.key === item.key)) return store;
@@ -275,8 +362,8 @@ export const deferralActions = {
 
   undoDeferral(item, cx) {
     this.undoUntil.delete(item.key);
-    this.sendConfirm = null;
     this.sendError = null;
+    this.sendSuccess = null;
     cx.spawn(async (cx) => {
       await this.commitStore((store) => ({
         ...store,
@@ -287,8 +374,8 @@ export const deferralActions = {
   },
 
   snoozeDeferral(item, cx) {
-    this.sendConfirm = null;
     this.sendError = null;
+    this.sendSuccess = null;
     cx.spawn(async (cx) => {
       await this.commitStore((store) => {
         const now = Date.now();
@@ -310,88 +397,57 @@ export const deferralActions = {
     });
   },
 
-  openSend(item, cx) {
-    this.sendConfirm = { key: item.key };
-    this.sendError = null;
-    cx.notify();
-  },
-
-  cancelSend(_item, cx) {
-    this.sendConfirm = null;
-    this.sendError = null;
-    cx.notify();
-  },
-
-  /** Re-check canSend, then let core refuse non-idle agents atomically. */
-  confirmSend(item, cx) {
+  /** Re-check canSend, then nudge an idle or done agent with one click. */
+  nudge(item, cx) {
     if (this.sendBusy) return;
-    this.sendBusy = true;
-    this.sendError = null;
-    cx.spawn(async (cx) => {
-      let reason = null;
-      let sent = false;
-      try {
-        const current = this.store.items.find((entry) => entry.key === item.key);
-        if (!current) {
-          reason = "item is no longer in the ledger";
-        } else {
-          let detail = null;
-          try {
-            const result = await hc(["get", current.address, "--json"]);
-            if (result.code !== 0) {
-              reason = `agent check: exit ${result.code}`;
-            } else {
-              try {
-                const parsed = JSON.parse(result.stdout);
-                detail = Array.isArray(parsed) ? parsed[0] : parsed;
-              } catch {
-                reason = "agent check: invalid JSON";
-              }
-            }
-          } catch {
-            reason = "agent check: failed";
-          }
+    const rowKey = `deferral:${item.key}`;
+    const current = this.store.items.find((entry) => entry.key === item.key);
+    if (!current) {
+      this.sendError = { key: rowKey, text: "item is no longer in the ledger" };
+      cx.notify();
+      return;
+    }
+    const name = spaceName(current.address);
+    const text = sendText(current.kind, current.what);
+    // Async work needs the spawned context, not the click handler's.
+    cx.spawn((cx) =>
+      runNudge(
+        this,
+        rowKey,
+        current.address,
+        name,
+        text,
+        (detail) => (detail && canSend(current, detail) ? null : sendRefusal(current, detail)),
+        cx,
+      ),
+    );
+  },
 
-          if (!reason) {
-            if (!detail || !canSend(current, detail)) {
-              reason = sendRefusal(current, detail);
-            } else {
-              let result;
-              try {
-                result = await hc(["send", "--if", "idle", current.address, sendText(current.what)]);
-              } catch {
-                reason = "send: failed";
-              }
-              if (result && result.code !== 0) {
-                const detailText = firstLine(result.stderr) || firstLine(result.stdout);
-                reason = `send refused${
-                  detailText ? `: ${errorText(detailText)}` : ` (exit ${result.code})`
-                }`;
-              } else if (result) {
-                sent = true;
-              }
-            }
+  /** Nudge a responsible idle or done agent to commit and push a dirty/ahead repo. */
+  nudgeGit(entry, agent, cx) {
+    if (this.sendBusy || !agent?.address) return;
+    const repo = entry.repo || leaf(entry.top);
+    const text = gitSendText(repo, entry.dirty ?? 0, entry.ahead ?? 0);
+    const name = agent.name || spaceName(agent.address);
+    // Async work needs the spawned context, not the click handler's.
+    cx.spawn((cx) =>
+      runNudge(
+        this,
+        entry.key,
+        agent.address,
+        name,
+        text,
+        (detail) => {
+          if (!detail || typeof detail !== "object") return "agent is no longer running";
+          if (detail.state !== "live") return "agent is no longer live";
+          const state = detail.status?.state;
+          if (state !== "idle" && state !== "done") {
+            return state ? `agent is ${state}` : "agent is not idle or done";
           }
-        }
-      } finally {
-        this.sendBusy = false;
-        if (sent) {
-          this.sendConfirm = null;
-          this.sendError = null;
-          try {
-            notify({
-              title: `Sent to ${item.address}`,
-              level: "success",
-              timeout: NOTIFY_MS,
-            });
-          } catch {
-            /* the toast mod is optional */
-          }
-        } else {
-          this.sendError = { key: item.key, text: reason ?? "send refused" };
-        }
-        cx.notify();
-      }
-    });
+          return null;
+        },
+        cx,
+      ),
+    );
   },
 };

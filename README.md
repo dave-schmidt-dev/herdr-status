@@ -18,7 +18,7 @@ A docked panel for [Herdr Desktop](https://herdr.dev) that shows what is running
 
 ## herdr-status panel
 
-A docked panel that polls local sources on fixed timers, keeps running while its window is hidden, and writes only inside the herdr repo's `.logs/` folder, except for a guarded `hc send` you confirm:
+A docked panel that polls local sources on fixed timers, keeps running while its window is hidden, and writes only inside the herdr repo's `.logs/` folder, except for a guarded `hc send` you trigger with one click:
 
 - **Workers** every 15 s from `side-worker status --json`, joined with `~/.agent/side-worker.json` for the Gradus provider each tool draws on.
 - **Budgets** every 120 s from Gradus's `snapshot-v2.json`. Amber below 25% left, red below 10%, null stays unknown, and a snapshot older than 15 minutes is marked stale. Reset times show as local HH:MM.
@@ -32,11 +32,11 @@ After an agent has been working for at least `minTurnMs` (default 5 minutes) and
 
 The model is `~/.venvs/speech/bin/mlx_lm.generate` with `lmstudio-community/NVIDIA-Nemotron-3-Nano-30B-A3B-MLX-6bit`, thinking disabled, `--max-tokens 600`, `--temp 0.1`, a 180 s timeout, and `HF_HUB_OFFLINE=1`, so a missing model never downloads; the panel shows "model not cached". While it runs, Loose ends shows "analyzing <address>…"; failures leave an error line. Only redacted `what` text (capped at 80 characters) reaches the ledger, never the screen or raw model output.
 
-A new analysis of an agent replaces its earlier open loose ends, and open rows from exited agents are dropped. Rows are grouped under the agent's space name with plain labels (`<Label>: <what>`), and each offers:
+A new analysis of an agent replaces its earlier open loose ends, and open rows from exited agents are dropped. Every Loose ends row (blocked, unread, git, dead marker, and grouped deferral) collapses to one muted line with a disclosure glyph; clicking a row expands a plain-English explanation and its actions (one row expanded at a time):
 
-- **Done** marks the item done and shows an inline **Undo** for 10 seconds. Done items suppress the same identity for seven days.
-- **Snooze** hides it for one day.
-- **Send** opens an inline "Send to <address>?" confirmation. **Confirm** runs a fresh `hc get` and re-checks that the agent is live, has the same `created_ms` captured at analysis, and is idle; then it runs `hc send --if idle` with a fixed template around the redacted text. Core refuses atomically if the agent stopped being idle in between. There is no force flag.
+- **One-click nudge** (**Ask `<name>` to fix** on deferrals, **Ask `<name>` to commit and push** on git rows when an idle or finished agent is inside the repo) runs a fresh `hc get` check and sends only to an idle or finished (`done`) agent, never a busy or blocked one. It uses `hc send --if idle` when idle and `hc send` without `--force` when finished.
+- **Clear** marks a deferral done (with a 10-second **Undo**, suppressing the same identity for seven days) or dismisses a plain row.
+- **Snooze 1 day** hides a deferral for one day. **Open** focuses the row's agent or repository pane.
 
 New due items post an in-app toast only and count toward the Dock badge. Rollback: remove the panel's layout block and the `~/.config/herdr-app/mods/herdr-status` folder (or delete `.logs/ledger.json` and a stale `.logs/model.lock`).
 
@@ -71,9 +71,10 @@ Use a fixed `px` width for a sidebar, or `"size": { "weight": 1 }` to share spac
 | Path | Purpose |
 | --- | --- |
 | `mod/herdr-status/main.js` | The view wiring: refresh timers, notifications, badge, deferral jobs and actions. |
-| `mod/herdr-status/view.js` | Pure presentation helpers and row builders; no `herdr` imports. |
+| `mod/herdr-status/view.js` | Pure presentation helpers and section builders; no `herdr` imports. |
+| `mod/herdr-status/loose-view.js` | Expandable Loose ends row builder; no `herdr` imports. |
 | `mod/herdr-status/mod.json` | Placement (`none`: layout-owned only). |
-| `mod/herdr-status/lib/budgets.js`, `workers.js`, `loose.js` | Budget, worker and loose-end logic, with unit tests. |
+| `mod/herdr-status/lib/budgets.js`, `workers.js`, `loose.js`, `explain.js` | Budget, worker, loose-end and plain-English explanation logic, with unit tests. |
 | `mod/herdr-status/lib/deferrals.js` | Phrase pre-filter, local-model prompt, output parsing and redaction. |
 | `mod/herdr-status/lib/deferral-view.js` | Plain kind labels, deferral row formatting, grouping and send text. |
 | `mod/herdr-status/lib/ledger.js` | Deferral identities, merge, Done/Snooze/Undo and due selection. |

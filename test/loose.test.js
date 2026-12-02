@@ -6,6 +6,7 @@ import {
   liveContext,
   looseItems,
   parsePorcelainV2,
+  responsibleAgent,
 } from "../mod/herdr-status/lib/loose.js";
 
 const MINUTE = 60_000;
@@ -273,4 +274,32 @@ test("isStillLoose drops entries whose agent is working again", () => {
   assert.equal(isStillLoose({ kind: "git", top: "/repo/ab" }, ctx), true);
   assert.equal(isStillLoose({ kind: "git", top: "/repo/b" }, ctx), true);
   assert.equal(isStillLoose({ kind: "dead" }, ctx), true);
+});
+
+test("responsibleAgent picks first idle or done agent inside top", () => {
+  const panes = [
+    { pane: "p1", cwd: "/other/place" },
+    { pane: "p2", cwd: "/repo/top2" },
+    { pane: "p3", cwd: "/repo/top/sub" },
+    { pane: "p4", cwd: "/repo/top" },
+  ];
+  const agents = [
+    { address: "t1", pane: "p1", status: "idle", space_name: "Other" },
+    { address: "t2", pane: "p2", status: "idle", space_name: "Prefix" },
+    { address: "t3", pane: "p3", status: "working", space_name: "Busy" },
+    { address: "t4", pane: "p4", status: "done", space_name: "Main" },
+  ];
+
+  assert.deepEqual(responsibleAgent("/repo/top", agents, panes), {
+    address: "t4",
+    name: "Main",
+  });
+  assert.equal(
+    responsibleAgent("/repo/top", agents.slice(0, 3), panes),
+    null,
+  );
+  assert.equal(
+    responsibleAgent("/repo/top", [{ address: "t5", pane: "p4", status: "blocked" }], panes),
+    null,
+  );
 });
