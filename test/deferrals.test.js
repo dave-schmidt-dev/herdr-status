@@ -279,3 +279,36 @@ test("redact removes a password value written as prose", () => {
   assert.equal(redact("hardcoded password in tests/conftest.py"), "hardcoded password in tests/conftest.py");
   assert.equal(redact("password=hunter2"), "[redacted]");
 });
+
+test("parseModelOutput drops items inferred from what the screen does not say", () => {
+  const output = `==========\n${JSON.stringify({
+    items: [
+      { kind: "skipped", what: "Tests not mentioned as run or verified" },
+      { kind: "unverified", what: "unclear whether migrate.py was checked" },
+      { kind: "skipped", what: "test_recipe.py skipped after timeout" },
+    ],
+  })}\n==========`;
+  const result = parseModelOutput(output);
+
+  assert.equal(result.error, null);
+  assert.deepEqual(result.items, [
+    { kind: "skipped", what: "test_recipe.py skipped after timeout" },
+  ]);
+});
+
+test("parseModelOutput treats one item per kind in prompt order as empty", () => {
+  const filled = [
+    { kind: "skipped", what: "Tests not run" },
+    { kind: "unverified", what: "Chest layout unverified" },
+    { kind: "workaround", what: "Hardcoded values in failures.md" },
+    { kind: "deferred", what: "TODOs in audit" },
+    { kind: "unpushed", what: "audit not pushed" },
+  ];
+  const wrap = (items) => `==========\n${JSON.stringify({ items })}\n==========`;
+
+  assert.deepEqual(parseModelOutput(wrap(filled)), { items: [], error: null });
+  // Out of order, or fewer than five kinds, is kept.
+  const reordered = [filled[2], ...filled.slice(0, 2), ...filled.slice(3)];
+  assert.equal(parseModelOutput(wrap(reordered)).items.length, 5);
+  assert.equal(parseModelOutput(wrap(filled.slice(0, 4))).items.length, 4);
+});

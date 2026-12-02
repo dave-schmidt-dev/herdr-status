@@ -16,6 +16,7 @@ Noteworthy changes to this project, curated for humans. Changelog format:
 
 ### Fixed
 
+- Loose ends no longer appear for things an agent simply didn't mention (for example "tests not mentioned" on a planning turn), or when the local model lists one item for every category.
 - Nudging an agent no longer refuses every finished-but-unviewed agent (`done` state).
 
 ## [0.4.0] - 2026-11-30

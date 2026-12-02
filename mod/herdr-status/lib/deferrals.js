@@ -40,6 +40,24 @@ const PREFILTER_PHRASES = Object.freeze([
 ]);
 
 const MAX_ITEMS = 8;
+
+/** `what` phrasing that infers a problem from silence, not from the agent's words. */
+const ABSENCE = /\b(not|never|no) (mentioned|mention|stated|discussed|specified|shown|addressed)\b|\bunclear (if|whether)\b/i;
+
+/** At least this many items, one per kind in prompt order, is template filling. */
+const FILLER_KINDS = 5;
+
+/**
+ * True when the items walk the kind list in prompt order, one each.
+ *
+ * The local model sometimes answers with one item per kind regardless of the
+ * screen; a real turn almost never leaves five different kinds in that order.
+ */
+function looksTemplateFilled(items) {
+  if (items.length < FILLER_KINDS) return false;
+  const order = items.map((item) => KINDS.indexOf(item.kind));
+  return order.every((value, index) => index === 0 || value > order[index - 1]);
+}
 const MAX_WHAT = 80;
 const SEPARATOR = "==========";
 
@@ -72,6 +90,8 @@ export function buildPrompt(screen) {
   const text = typeof screen === "string" ? screen : "";
   return [
     "You read the end of a coding agent's turn. List only items that were left undone or could cause trouble later: skipped or disabled tests, unverified steps, temporary workarounds or hardcoded values, deferred TODOs, known failures left in place, unpushed or uncommitted work the agent mentions. Ignore finished work. Do not invent items.",
+    "",
+    "Report an item only when the agent's own words say it was left undone. Never infer an item from something the screen does not mention: planning, research or discussion turns usually have nothing to report. Do not fill every kind; most turns have zero or one item, and an empty list is the normal answer.",
     "",
     "Name files, paths, tests and commands only. Never copy values, secrets, tokens, passwords, keys or numbers from configuration into the output.",
     "",
@@ -126,6 +146,8 @@ function firstJsonObject(text) {
  *
  * Everything before the first `==========` line is progress noise. Code
  * fences are removed, only known kinds and non-empty `what` strings survive,
+ * items inferred from silence ("not mentioned") are dropped, an answer that
+ * lists one item per kind in prompt order is treated as empty,
  * `evidence` is dropped, and at most eight items are returned. `what` is
  * redacted and capped at 80 characters. This function never throws.
  *
@@ -167,10 +189,11 @@ export function parseModelOutput(stdout) {
     if (typeof raw.what !== "string") continue;
 
     const what = redact(raw.what.replace(/\s+/g, " ").trim());
-    if (what === "") continue;
+    if (what === "" || ABSENCE.test(what)) continue;
     items.push({ kind, what });
   }
 
+  if (looksTemplateFilled(items)) return { items: [], error: null };
   return { items, error: null };
 }
 
