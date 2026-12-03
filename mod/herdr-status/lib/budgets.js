@@ -75,8 +75,36 @@ function pickWindow(entry, name) {
   return smallest;
 }
 
-function levelFor(percentLeft, ok, config) {
+/**
+ * The pace that colors the row: the picked Cursor pool, otherwise the worst
+ * (lowest) finite `pace_delta` across the provider's windows.
+ *
+ * Gradus defines `pace_delta` as remaining fraction minus time-remaining
+ * fraction, so 0 is on pace and -0.10 is 10 points behind.
+ */
+function paceFor(entry, name, picked) {
+  if (name === "Cursor") {
+    return picked && isFiniteNumber(picked.pace_delta) ? picked.pace_delta : null;
+  }
+  const paces = numericWindows(entry)
+    .map((window) => window.pace_delta)
+    .filter(isFiniteNumber);
+  return paces.length > 0 ? Math.min(...paces) : null;
+}
+
+/**
+ * Pace drives the color when Gradus reports it; an empty window is always
+ * red. Without pace, the remaining percentage falls back to the old cutoffs.
+ */
+function levelFor(percentLeft, pace, ok, config) {
   if (ok !== true || percentLeft === null) return "unknown";
+  if (percentLeft <= 0) return "red";
+  if (pace !== null) {
+    const behind = -pace * 100;
+    if (behind > config.paceRedBehind) return "red";
+    if (behind > config.paceAmberBehind) return "amber";
+    return "ok";
+  }
   if (percentLeft < config.redBelow) return "red";
   if (percentLeft < config.amberBelow) return "amber";
   return "ok";
@@ -127,7 +155,12 @@ export function budgetRows(snapshot, nowMs, cfg) {
       name,
       percentLeft,
       resetIso,
-      level: levelFor(percentLeft, entry?.ok, config),
+      level: levelFor(
+        percentLeft,
+        window ? paceFor(entry, name, window) : null,
+        entry?.ok,
+        config,
+      ),
       stale,
     });
   }

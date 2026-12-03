@@ -9,6 +9,9 @@
 export const DEFAULTS = Object.freeze({
   amberBelow: 25,
   redBelow: 10,
+  // Pace thresholds, in percentage points behind the even-spend line.
+  paceAmberBehind: 5,
+  paceRedBehind: 15,
   staleMs: 15 * 60 * 1000,
   blockedMs: 10 * 60 * 1000,
   unreadMs: 2 * 60 * 60 * 1000,
@@ -18,6 +21,8 @@ export const DEFAULTS = Object.freeze({
 const NUMERIC_KEYS = [
   "amberBelow",
   "redBelow",
+  "paceAmberBehind",
+  "paceRedBehind",
   "staleMs",
   "blockedMs",
   "unreadMs",
@@ -32,7 +37,8 @@ const NUMERIC_KEYS = [
  * bad override file can never stop the panel from rendering.
  *
  * @param {unknown} overrides parsed JSON or JSON text from `.logs/config.json`
- * @returns {{amberBelow: number, redBelow: number, staleMs: number,
+ * @returns {{amberBelow: number, redBelow: number, paceAmberBehind: number,
+ *   paceRedBehind: number, staleMs: number,
  *   blockedMs: number, unreadMs: number, minTurnMs: number}}
  */
 export function withOverrides(overrides) {

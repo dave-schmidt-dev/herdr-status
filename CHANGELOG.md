@@ -8,6 +8,7 @@ Noteworthy changes to this project, curated for humans. Changelog format:
 
 ### Changed
 
+- Budget dot colors follow spending pace instead of the amount left: amber when more than 5 points behind pace, red when more than 15 behind or empty.
 - Budget percentages show as a bare number (`42%`) without the word "left", and reset dates use short numeric month/day (`12/1`).
 - Clicking a Loose ends row also brings that session up in the main work area, switching to its space and tab; the separate Open buttons are gone.
 - Every Loose ends row now collapses to one line; clicking it expands a plain-English explanation and its actions (one row at a time).

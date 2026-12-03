@@ -224,11 +224,56 @@ test("budget rows follow gradus.py window and level rules", () => {
 
 test("overrides change the thresholds without changing defaults", () => {
   const before = { ...DEFAULTS };
-  const rows = budgetRows(SNAPSHOT, NOW, { amberBelow: 70, redBelow: 5 });
-
-  assert.equal(byName(rows, "Claude").level, "amber");
-  assert.equal(byName(rows, "OpenCode Go").level, "ok");
+  const noPace = {
+    updated_at: UPDATED_AT,
+    providers: [
+      { name: "Plain", ok: true, windows: [{ id: "w", percent_left: 68 }] },
+    ],
+  };
+  assert.equal(
+    budgetRows(noPace, NOW, { amberBelow: 70, redBelow: 5 })[0].level,
+    "amber",
+  );
+  const rows = budgetRows(SNAPSHOT, NOW, { paceAmberBehind: 0, paceRedBehind: 50 });
+  assert.equal(byName(rows, "Claude").level, "ok");
   assert.deepEqual(DEFAULTS, before);
+});
+
+function paced(name, windows) {
+  return budgetRows({ updated_at: UPDATED_AT, providers: [{ name, ok: true, windows }] }, NOW)[0];
+}
+
+test("pace drives the color over the remaining percentage", () => {
+  // Plenty left but burning fast: amber, then red.
+  assert.equal(paced("A", [{ id: "w", percent_left: 60, pace_delta: -0.08 }]).level, "amber");
+  assert.equal(paced("A", [{ id: "w", percent_left: 60, pace_delta: -0.17 }]).level, "red");
+  // Little left but on pace: green.
+  assert.equal(paced("A", [{ id: "w", percent_left: 4, pace_delta: 0.01 }]).level, "ok");
+  // Exactly at a threshold stays on the milder side.
+  assert.equal(paced("A", [{ id: "w", percent_left: 50, pace_delta: -0.05 }]).level, "ok");
+  // Empty is always red, whatever the pace.
+  assert.equal(paced("A", [{ id: "w", percent_left: 0, pace_delta: 0.2 }]).level, "red");
+});
+
+test("pace uses the worst window, except Cursor uses its picked pool", () => {
+  const two = paced("Two", [
+    { id: "five_hour", percent_left: 90, pace_delta: 0.3 },
+    { id: "weekly", percent_left: 95, pace_delta: -0.2 },
+  ]);
+  assert.equal(two.level, "red");
+  const cursor = paced("Cursor", [
+    { id: "ac", percent_left: 40, pace_delta: 0.02 },
+    { id: "ap", percent_left: 10, pace_delta: -0.4 },
+  ]);
+  assert.equal(cursor.percentLeft, 40);
+  assert.equal(cursor.level, "ok");
+});
+
+test("a window without pace falls back to the remaining-percentage cutoffs", () => {
+  const mixed = paced("Mixed", [
+    { id: "a", percent_left: 20, pace_delta: null },
+  ]);
+  assert.equal(mixed.level, "amber");
 });
 
 test("Cursor uses max(ac, ap) while other providers use the smallest window", () => {
@@ -423,6 +468,8 @@ test("withOverrides merges valid values and ignores bad ones", () => {
     withOverrides({
       amberBelow: 30,
       redBelow: 5,
+      paceAmberBehind: 3,
+      paceRedBehind: 20,
       staleMs: 1000,
       blockedMs: 2000,
       unreadMs: 3000,
@@ -431,6 +478,8 @@ test("withOverrides merges valid values and ignores bad ones", () => {
     {
       amberBelow: 30,
       redBelow: 5,
+      paceAmberBehind: 3,
+      paceRedBehind: 20,
       staleMs: 1000,
       blockedMs: 2000,
       unreadMs: 3000,
