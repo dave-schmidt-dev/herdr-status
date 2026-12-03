@@ -96,7 +96,7 @@ function duration(seconds) {
 function percentText(value) {
   if (typeof value !== "number" || !Number.isFinite(value)) return "unknown";
   const rounded = Number.isInteger(value) ? String(value) : value.toFixed(1);
-  return `${rounded}% left`;
+  return `${rounded}%`;
 }
 
 /** The place label an `hc get` record carries. */

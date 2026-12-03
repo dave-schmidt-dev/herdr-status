@@ -8,6 +8,7 @@ Noteworthy changes to this project, curated for humans. Changelog format:
 
 ### Changed
 
+- Budget percentages show as a bare number (`42%`) without the word "left".
 - Clicking a Loose ends row also brings that session up in the main work area, switching to its space and tab; the separate Open buttons are gone.
 - Every Loose ends row now collapses to one line; clicking it expands a plain-English explanation and its actions (one row at a time).
 - Deferral and git rows offer a one-click nudge to ask an idle or finished agent to fix or commit and push, replacing the two-step Send/Confirm flow.
