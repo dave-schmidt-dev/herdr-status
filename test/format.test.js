@@ -25,6 +25,6 @@ test("formatExhaustedLine groups providers and parenthesizes reset labels", () =
       ],
       now.getTime(),
     ),
-    "Out: Codex, Copilot (19:00) · Cursor (Dec 12)",
+    "Out: Codex, Copilot (19:00) · Cursor (12/12)",
   );
 });

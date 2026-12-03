@@ -165,11 +165,9 @@ export function splitExhausted(rows) {
   return { available, exhausted };
 }
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
 /**
  * Short local label for a reset time: "HH:MM" when it falls today, otherwise
- * the date ("Dec 1").
+ * the numeric month/day ("12/1").
  *
  * @param {string|null} iso reset timestamp
  * @param {number} nowMs current time in milliseconds
@@ -184,7 +182,7 @@ export function resetLabel(iso, nowMs) {
     date.getFullYear() === now.getFullYear() &&
     date.getMonth() === now.getMonth() &&
     date.getDate() === now.getDate();
-  if (!sameDay) return `${MONTHS[date.getMonth()]} ${date.getDate()}`;
+  if (!sameDay) return `${date.getMonth() + 1}/${date.getDate()}`;
   const hours = String(date.getHours()).padStart(2, "0");
   const minutes = String(date.getMinutes()).padStart(2, "0");
   return `${hours}:${minutes}`;

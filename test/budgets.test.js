@@ -470,8 +470,8 @@ test("splitExhausted groups 0% rows by soonest reset and drops unknown rows", ()
 test("resetLabel shows the time today and the date otherwise", () => {
   const now = new Date(2026, 10, 30, 21, 37).getTime();
   assert.equal(resetLabel(new Date(2026, 10, 30, 22, 5).toISOString(), now), "22:05");
-  assert.equal(resetLabel(new Date(2026, 11, 1, 5, 0).toISOString(), now), "Dec 1");
-  assert.equal(resetLabel(new Date(2026, 11, 7, 6, 46).toISOString(), now), "Dec 7");
+  assert.equal(resetLabel(new Date(2026, 11, 1, 5, 0).toISOString(), now), "12/1");
+  assert.equal(resetLabel(new Date(2026, 11, 7, 6, 46).toISOString(), now), "12/7");
   assert.equal(resetLabel(null, now), "");
   assert.equal(resetLabel("nonsense", now), "");
 });
