@@ -59,7 +59,11 @@ function looksTemplateFilled(items) {
   return order.every((value, index) => index === 0 || value > order[index - 1]);
 }
 const MAX_WHAT = 80;
-const SEPARATOR = "==========";
+/** `llama-cli` prints this timing line after the answer. */
+const TIMINGS = "\n[ Prompt:";
+
+/** The start of the answer object; the last one is the model's. */
+const ANSWER_START = /\{\s*"items"\s*:/g;
 
 /**
  * True when the text mentions one of the cheap deferral phrases.
@@ -91,7 +95,7 @@ export function buildPrompt(screen) {
   return [
     "You read the end of a coding agent's turn. List only items that were left undone or could cause trouble later: skipped or disabled tests, unverified steps, temporary workarounds or hardcoded values, deferred TODOs, known failures left in place, unpushed or uncommitted work the agent mentions. Ignore finished work. Do not invent items.",
     "",
-    "Report an item only when the agent's own words say it was left undone. Never infer an item from something the screen does not mention: planning, research or discussion turns usually have nothing to report. Do not fill every kind; most turns have zero or one item, and an empty list is the normal answer.",
+    "Report an item only when the agent's own words say it was left undone. Never infer an item from something the screen does not mention: planning, research or discussion turns usually have nothing to report. Do not fill every kind just to have one of each. List every item the agent says is still open; if it says nothing is, output an empty list.",
     "",
     "Name files, paths, tests and commands only. Never copy values, secrets, tokens, passwords, keys or numbers from configuration into the output.",
     "",
@@ -100,14 +104,6 @@ export function buildPrompt(screen) {
     "Agent screen:",
     text,
   ].join("\n");
-}
-
-/** Remove whole-line Markdown code fences. */
-function stripFences(text) {
-  return text
-    .split(/\r?\n/)
-    .filter((line) => !/^\s*```[\w-]*\s*$/.test(line))
-    .join("\n");
 }
 
 /**
@@ -142,10 +138,12 @@ function firstJsonObject(text) {
 }
 
 /**
- * Parse `mlx_lm.generate` stdout into ledger candidates.
+ * Parse `llama-cli` stdout into ledger candidates.
  *
- * Everything before the first `==========` line is progress noise. Code
- * fences are removed, only known kinds and non-empty `what` strings survive,
+ * `llama-cli` prints a banner, a truncated echo of the prompt, the answer,
+ * then a `[ Prompt: ... ]` timing line. The answer is the last
+ * `{"items": ...}` object before that timing line, so code fences and the
+ * echoed prompt do not matter. Only known kinds and non-empty `what` strings survive,
  * items inferred from silence ("not mentioned") are dropped, an answer that
  * lists one item per kind in prompt order is treated as empty,
  * `evidence` is dropped, and at most eight items are returned. `what` is
@@ -160,11 +158,12 @@ export function parseModelOutput(stdout) {
   if (typeof stdout !== "string" || stdout.trim() === "") {
     return fail("empty output");
   }
-  const marker = stdout.indexOf(SEPARATOR);
-  if (marker === -1) return fail("missing separator");
+  const timings = stdout.lastIndexOf(TIMINGS);
+  const region = timings === -1 ? stdout : stdout.slice(0, timings);
+  const starts = [...region.matchAll(ANSWER_START)];
+  if (starts.length === 0) return fail("no JSON object");
 
-  const answer = stripFences(stdout.slice(marker + SEPARATOR.length));
-  const jsonText = firstJsonObject(answer);
+  const jsonText = firstJsonObject(region.slice(starts[starts.length - 1].index));
   if (jsonText === null) return fail("no JSON object");
 
   let parsed;

@@ -41,11 +41,11 @@ import {
 
 const LOCK = LOGS + "/model.lock";
 const NOTIFY_MS = 8_000;
-const MODEL_BIN = home() + "/.venvs/speech/bin/mlx_lm.generate";
-const MODEL_ID = "lmstudio-community/NVIDIA-Nemotron-3-Nano-30B-A3B-MLX-6bit";
-const MODEL_TEMPLATE = '{"enable_thinking": false}';
+const MODEL_BIN = "/opt/homebrew/bin/llama-cli";
+const MODEL_FILE = "gemma-4-12b-it-qat-q4_0-2026-07-15-repaired.gguf";
+const MODEL_PATH = home() + "/models/gemma-4-repaired/" + MODEL_FILE;
 const MODEL_TIMEOUT_MS = 180000;
-const CACHE_MISS = ["LocalEntryNotFoundError", "offline", "not found in cache"];
+const MODEL_MISSING = ["failed to load model", "failed to open", "no such file"];
 const UNDO_MS = 10_000;
 const READ_TIMEOUT_MS = 60_000;
 
@@ -193,7 +193,7 @@ export const deferralActions = {
       let lock = null;
       let claimedJob = null;
       try {
-        const survivor = await exec("/usr/bin/pgrep", ["-f", "mlx_lm.generate"]).catch(() => null);
+        const survivor = await exec("/usr/bin/pgrep", ["-f", MODEL_FILE]).catch(() => null);
         if (survivor && survivor.code === 0) return;
 
         lock = await this.acquireModelLock(Date.now());
@@ -275,16 +275,19 @@ export const deferralActions = {
     const prompt = buildPrompt(read.stdout);
     let result;
     try {
+      // Single turn, no thinking, no network: llama-cli only reads the file.
       result = await exec(
-        "/usr/bin/env",
+        MODEL_BIN,
         [
-          "HF_HUB_OFFLINE=1",
-          MODEL_BIN,
-          "--model", MODEL_ID,
-          "--chat-template-config", MODEL_TEMPLATE,
-          "--max-tokens", "600",
+          "-m", MODEL_PATH,
+          "-st",
+          "--simple-io",
+          "--reasoning-budget", "0",
+          "-ngl", "99",
+          "-c", "16384",
+          "-n", "600",
           "--temp", "0.1",
-          "--prompt", prompt,
+          "-p", prompt,
         ],
         { timeout: MODEL_TIMEOUT_MS },
       );
@@ -296,8 +299,8 @@ export const deferralActions = {
     if (result.code !== 0) {
       const stderr =
         typeof result.stderr === "string" ? result.stderr.toLowerCase() : "";
-      const notCached = CACHE_MISS.some((needle) => stderr.includes(needle.toLowerCase()));
-      this.analysisError = notCached ? "model not cached" : `model: exit ${result.code}`;
+      const missing = MODEL_MISSING.some((needle) => stderr.includes(needle));
+      this.analysisError = missing ? "model file missing" : `model: exit ${result.code}`;
       return "retry";
     }
 

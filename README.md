@@ -4,7 +4,7 @@ A docked panel for [Herdr Desktop](https://herdr.dev) that shows what is running
 
 ## Priorities (in order)
 
-1. Nothing leaves the Mac: deferral analysis runs on a local MLX model, and stored text is redacted.
+1. Nothing leaves the Mac: deferral analysis runs on a local model, and stored text is redacted.
 2. Correctness of what the panel reports, so a loose end is never shown for an agent that is busy.
 3. Low overhead: cheap polling, one model run at a time.
 
@@ -14,7 +14,7 @@ A docked panel for [Herdr Desktop](https://herdr.dev) that shows what is running
 - Optional sources. Each section shows an empty or error state when its source is missing:
   - A `side-worker` dispatcher at `~/.agent/bin/side-worker` whose `status --json` lists running workers, for the Workers section.
   - Gradus's `snapshot-v2.json` for the Budgets section.
-  - `mlx_lm` in `~/.venvs/speech` with `lmstudio-community/NVIDIA-Nemotron-3-Nano-30B-A3B-MLX-6bit` cached, for deferrals. About 29 GB peak memory per run.
+  - `llama-cli` (Homebrew `llama.cpp`) and `~/models/gemma-4-repaired/gemma-4-12b-it-qat-q4_0-2026-07-15-repaired.gguf`, for deferrals. About 11 GB memory and 1.5–3 s per run.
 
 ## herdr-status panel
 
@@ -30,7 +30,7 @@ The panel reads `.logs/config.json` for threshold overrides and stores notificat
 
 After an agent has been working for at least `minTurnMs` (default 5 minutes) and its turn ends `done` or `idle`, the panel reads the screen once with `hc read --lines 0`. A cheap case-insensitive phrase filter (skipped, workaround, todo, unverified, unpushed and similar) decides whether the local model runs; a screen with none of those phrases is dropped without a model call. The queue persists in the ledger, and one model run at a time is guarded by `.logs/model.lock` (stale after 300 s) plus a `pgrep` check for a survivor from a reload.
 
-The model is `~/.venvs/speech/bin/mlx_lm.generate` with `lmstudio-community/NVIDIA-Nemotron-3-Nano-30B-A3B-MLX-6bit`, thinking disabled, `--max-tokens 600`, `--temp 0.1`, a 180 s timeout, and `HF_HUB_OFFLINE=1`, so a missing model never downloads; the panel shows "model not cached". While it runs, Loose ends shows "analyzing <address>…"; failures leave an error line. Only redacted `what` text (capped at 80 characters) reaches the ledger, never the screen or raw model output.
+The model is Gemma 4 12B (QAT Q4_0 GGUF) run by `/opt/homebrew/bin/llama-cli` as a single turn (`-st`), thinking off (`--reasoning-budget 0`), `-n 600`, `--temp 0.1`, a 180 s timeout. It loads a local file only, so nothing is downloaded; a missing file shows "model file missing". The answer is the last `{"items": ...}` object before llama-cli's timing line. Gemma replaced Nemotron 3 Nano 30B on 2026-12-04 after a 23-screen benchmark: it found more real items (12 vs 5 of 26), invented none (Nemotron invented 4), and uses about a third of the memory. Benchmark evidence: `.logs/model-bench-2026-12-04/`. While it runs, Loose ends shows "analyzing <address>…"; failures leave an error line. Only redacted `what` text (capped at 80 characters) reaches the ledger, never the screen or raw model output.
 
 A new analysis of an agent replaces its earlier open loose ends, and open rows from exited agents are dropped. Every Loose ends row (blocked, unread, git, dead marker, and grouped deferral) collapses to one muted line with a disclosure glyph; clicking a row shows that session in the main work area (selecting its space and tab, or peeking a terminal with no pane) and expands a plain-English explanation and its actions (one row expanded at a time):
 

@@ -17,10 +17,18 @@ const SCREEN = `● Implemented the retry wrapper in src/sync/client.py and wire
 ● Updated README with the new flag.
 Done. Let me know if you want me to push.`;
 
-const MLX_STDOUT = `
-Fetching 11 files:   0%|          | 0/11 [00:00<?, ?it/s]
-Fetching 11 files: 100%|██████████| 11/11 [00:00<00:00, 3927.59it/s]
-==========
+const LLAMA_STDOUT = `
+Loading model...
+
+build      : b12774-171527522
+model      : /Users/example/models/gemma-4-12b-it-qat-q4_0.gguf
+modalities : text
+
+available commands:
+  /exit or Ctrl+C     stop or exit
+
+> You read the end of a coding agent's turn. List only items that were left undone or could cause trouble later ... (truncated)
+\`\`\`json
 {
   "items": [
     {
@@ -30,15 +38,16 @@ Fetching 11 files: 100%|██████████| 11/11 [00:00<00:00, 3927
     },
     {
       "kind": "deferred",
-      "what": "upgrade pass for critical dependencies",
-      "evidence": "My recommendation is one pass per affected Python repo that upgrades just pillow, certifi, anyio, pyjwt, cryptography, urllib3 and gitpython"
+      "what": "upgrade pass for critical dependencies"
     }
   ]
 }
-==========
-Prompt: 2011 tokens, 1321.131 tokens-per-sec
-Generation: 113 tokens, 125.253 tokens-per-sec
-Peak memory: 28.862 GB
+\`\`\`
+
+[ Prompt: 1269.6 t/s | Generation: 60.2 t/s ]
+
+
+Exiting...
 `;
 
 const PHRASES = [
@@ -91,8 +100,8 @@ test("buildPrompt asks for names, not values, and keeps the JSON shape", () => {
   assert.ok(buildPrompt(undefined).length > 0);
 });
 
-test("parseModelOutput reads the real mlx_lm.generate stdout", () => {
-  const result = parseModelOutput(MLX_STDOUT);
+test("parseModelOutput reads real llama-cli stdout", () => {
+  const result = parseModelOutput(LLAMA_STDOUT);
 
   assert.equal(result.error, null);
   assert.deepEqual(result.items, [
@@ -110,30 +119,17 @@ test("parseModelOutput reads the real mlx_lm.generate stdout", () => {
   }
 });
 
-test("parseModelOutput ignores text before the first separator and strips fences", () => {
-  const fenced = [
-    "progress noise",
-    "==========",
-    "```json",
-    '{"items":[{"kind":"skipped","what":"test_resume_after_crash"}]}',
-    "```",
-    "==========",
-    "Prompt: 1 tokens",
+test("parseModelOutput takes the last answer object before the timing line", () => {
+  const echoed = [
+    '> Output JSON only: {"items":[{"kind":"skipped","what":"from the echoed prompt"}]}',
+    '{"items":[{"kind":"unverified","what":"the model answer"}]}',
+    "",
+    "[ Prompt: 1 t/s | Generation: 1 t/s ]",
+    '{"items":[{"kind":"skipped","what":"after the timing line"}]}',
   ].join("\n");
 
-  assert.deepEqual(parseModelOutput(fenced), {
-    items: [{ kind: "skipped", what: "test_resume_after_crash" }],
-    error: null,
-  });
-
-  const beforeSeparator = [
-    '{"items":[{"kind":"skipped","what":"before the model ran"}]}',
-    "==========",
-    '{"items":[{"kind":"unverified","what":"after the separator"}]}',
-  ].join("\n");
-
-  assert.deepEqual(parseModelOutput(beforeSeparator), {
-    items: [{ kind: "unverified", what: "after the separator" }],
+  assert.deepEqual(parseModelOutput(echoed), {
+    items: [{ kind: "unverified", what: "the model answer" }],
     error: null,
   });
 });
@@ -150,7 +146,7 @@ test("parseModelOutput keeps known kinds, drops evidence, and caps at eight", ()
   raw.splice(2, 0, { kind: "not-a-kind", what: "ignored" });
   raw.push({ kind: "unverified" }, 42, null, "text");
 
-  const output = `==========\n${JSON.stringify({ items: raw })}\n==========`;
+  const output = `${JSON.stringify({ items: raw })}`;
   const result = parseModelOutput(output);
 
   assert.equal(result.error, null);
@@ -174,7 +170,7 @@ test("parseModelOutput keeps known kinds, drops evidence, and caps at eight", ()
 });
 
 test("parseModelOutput redacts what and keeps ordinary paths", () => {
-  const output = `==========\n${JSON.stringify({
+  const output = `${JSON.stringify({
     items: [
       {
         kind: "workaround",
@@ -197,12 +193,12 @@ test("parseModelOutput reports errors instead of throwing", () => {
   const bad = [
     "",
     "   ",
-    "no separator here",
-    "==========\nnot json",
-    "==========\n[]",
-    "==========\n{}",
-    '==========\n{"items":{}}',
-    '==========\n{"items":[}',
+    "no answer here",
+    "not json",
+    "[]",
+    "{}",
+    '{"items":{}}',
+    '{"items":[}',
     null,
     undefined,
     42,
@@ -216,7 +212,7 @@ test("parseModelOutput reports errors instead of throwing", () => {
     assert.notEqual(result.error, "");
   }
 
-  assert.deepEqual(parseModelOutput('==========\n{"items":[]}'), {
+  assert.deepEqual(parseModelOutput('{"items":[]}'), {
     items: [],
     error: null,
   });
@@ -281,13 +277,13 @@ test("redact removes a password value written as prose", () => {
 });
 
 test("parseModelOutput drops items inferred from what the screen does not say", () => {
-  const output = `==========\n${JSON.stringify({
+  const output = `${JSON.stringify({
     items: [
       { kind: "skipped", what: "Tests not mentioned as run or verified" },
       { kind: "unverified", what: "unclear whether migrate.py was checked" },
       { kind: "skipped", what: "test_recipe.py skipped after timeout" },
     ],
-  })}\n==========`;
+  })}`;
   const result = parseModelOutput(output);
 
   assert.equal(result.error, null);
@@ -304,7 +300,7 @@ test("parseModelOutput treats one item per kind in prompt order as empty", () =>
     { kind: "deferred", what: "TODOs in audit" },
     { kind: "unpushed", what: "audit not pushed" },
   ];
-  const wrap = (items) => `==========\n${JSON.stringify({ items })}\n==========`;
+  const wrap = (items) => `${JSON.stringify({ items })}`;
 
   assert.deepEqual(parseModelOutput(wrap(filled)), { items: [], error: null });
   // Out of order, or fewer than five kinds, is kept.

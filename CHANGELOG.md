@@ -8,6 +8,7 @@ Noteworthy changes to this project, curated for humans. Changelog format:
 
 ### Changed
 
+- Loose ends now uses Gemma 4 12B through `llama-cli` instead of Nemotron 3 Nano 30B (MLX). It finds more real loose ends, invents fewer, runs in about 2 s, and needs about 11 GB instead of 29 GB. The prompt no longer pushes the model toward zero or one item.
 - Budget dot colors follow spending pace instead of the amount left: amber when more than 5 points behind pace, red when more than 15 behind or empty.
 - Budget percentages show as a bare number (`42%`) without the word "left", and reset dates use short numeric month/day (`12/1`).
 - Clicking a Loose ends row also brings that session up in the main work area, switching to its space and tab; the separate Open buttons are gone.

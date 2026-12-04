@@ -29,8 +29,8 @@ rationale: The local model analysis can run for up to 180 seconds. A panel that
 area: ["mod/herdr-status/**"]
 gate_test: test/deferrals.test.js
 threshold: 3
-rationale: Deferral analysis runs the local mlx_lm model with
-  HF_HUB_OFFLINE=1, so screen text never leaves the machine and the model can
+rationale: Deferral analysis runs `llama-cli` on a local GGUF file (`-m`,
+  never `-hf`), so screen text never leaves the machine and the model can
   never trigger a download. Stored `what` is redacted and capped at 80
   characters; screen text and raw model stdout are never persisted or logged.
   `.logs` is created 0700. This prevents a secret-shaped value on an agent's
