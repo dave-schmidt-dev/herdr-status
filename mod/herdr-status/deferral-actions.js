@@ -14,6 +14,14 @@ import {
 
 import { gitSendText, sendRefusal, sendText } from "./lib/deferral-view.js";
 import { agentNames, displayAddress } from "./lib/format.js";
+import {
+  MODEL_PRIMARY_SHARD,
+  buildModelArgs,
+  classifyModelFailure,
+  modelOverrides,
+  pgrepPatternForModel,
+  resolveModelRun,
+} from "./lib/deferral-model.js";
 import { buildPrompt, parseModelOutput, prefilter } from "./lib/deferrals.js";
 import {
   merge,
@@ -39,15 +47,21 @@ import {
   withoutJob,
 } from "./view.js";
 
+const CONFIG = LOGS + "/config.json";
 const LOCK = LOGS + "/model.lock";
 const NOTIFY_MS = 8_000;
-const MODEL_BIN = "/opt/homebrew/bin/llama-cli";
-const MODEL_FILE = "gemma-4-12b-it-qat-q4_0-2026-07-15-repaired.gguf";
-const MODEL_PATH = home() + "/models/gemma-4-repaired/" + MODEL_FILE;
 const MODEL_TIMEOUT_MS = 180000;
-const MODEL_MISSING = ["failed to load model", "failed to open", "no such file"];
 const UNDO_MS = 10_000;
 const READ_TIMEOUT_MS = 60_000;
+
+async function checkLocalPath(flag, target) {
+  const result = await exec("/bin/test", [flag, target]).catch(() => null);
+  return result?.code === 0;
+}
+
+async function readLocalText(path) {
+  return readTextFile(path).catch(() => null);
+}
 
 function spaceName(address) {
   return displayAddress(address, agentNames(agents()));
@@ -193,7 +207,14 @@ export const deferralActions = {
       let lock = null;
       let claimedJob = null;
       try {
-        const survivor = await exec("/usr/bin/pgrep", ["-f", MODEL_FILE]).catch(() => null);
+        const configText = await readLocalText(CONFIG);
+        const overrides = modelOverrides(configText, home());
+        const pattern = pgrepPatternForModel(
+          overrides.modelPath ?? MODEL_PRIMARY_SHARD,
+        );
+        const survivor = await exec("/usr/bin/pgrep", ["-f", pattern]).catch(
+          () => null,
+        );
         if (survivor && survivor.code === 0) return;
 
         lock = await this.acquireModelLock(Date.now());
@@ -272,36 +293,33 @@ export const deferralActions = {
     }
     if (!prefilter(read.stdout)) return "final";
 
+    const configText = await readLocalText(CONFIG);
+    const resolved = await resolveModelRun({
+      homeDir: home(),
+      overrides: configText,
+      readTextFile: readLocalText,
+      checkPath: checkLocalPath,
+    });
+    if (!resolved.ok) {
+      this.analysisError = resolved.error;
+      return resolved.retry ? "retry" : "final";
+    }
+
     const prompt = buildPrompt(read.stdout);
+    const args = buildModelArgs({ modelPath: resolved.modelPath, prompt });
     let result;
     try {
-      // Single turn, no thinking, no network: llama-cli only reads the file.
-      result = await exec(
-        MODEL_BIN,
-        [
-          "-m", MODEL_PATH,
-          "-st",
-          "--simple-io",
-          "--reasoning-budget", "0",
-          "-ngl", "99",
-          "-c", "16384",
-          "-n", "600",
-          "--temp", "0.1",
-          "-p", prompt,
-        ],
-        { timeout: MODEL_TIMEOUT_MS },
-      );
+      // Single turn, offline and schema-constrained; no network permissions.
+      result = await exec(resolved.modelBin, args, { timeout: MODEL_TIMEOUT_MS });
     } catch {
       this.analysisError = "model: could not start";
       return "retry";
     }
 
     if (result.code !== 0) {
-      const stderr =
-        typeof result.stderr === "string" ? result.stderr.toLowerCase() : "";
-      const missing = MODEL_MISSING.some((needle) => stderr.includes(needle));
-      this.analysisError = missing ? "model file missing" : `model: exit ${result.code}`;
-      return "retry";
+      const classified = classifyModelFailure(result.code, result.stderr);
+      this.analysisError = classified.error;
+      return classified.incompatible ? "final" : "retry";
     }
 
     const parsed = parseModelOutput(result.stdout);

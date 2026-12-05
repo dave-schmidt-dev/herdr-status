@@ -1,6 +1,6 @@
 /**
- * Deferral analysis: cheap phrase pre-filter, prompt, output parsing and
- * redaction.
+ * Deferral analysis: cheap phrase pre-filter, Qwen4 snapshot resolution,
+ * prompt, schema-constrained CLI args, final-content parsing, and redaction.
  *
  * The local model sees only the end of an agent turn's screen. Its answer is
  * untrusted text: keep known kinds only, at most eight items, drop evidence,
@@ -16,6 +16,8 @@ export const KINDS = Object.freeze([
   "known_failure",
   "unpushed",
 ]);
+
+export const MAX_SCREEN_CHARS = 48_000;
 
 const PREFILTER_PHRASES = Object.freeze([
   "skipped",
@@ -59,8 +61,9 @@ function looksTemplateFilled(items) {
   return order.every((value, index) => index === 0 || value > order[index - 1]);
 }
 const MAX_WHAT = 80;
-/** `llama-cli` prints this timing line after the answer. */
+/** `llama-completion` prints this timing line after the answer. */
 const TIMINGS = "\n[ Prompt:";
+const END_OF_TEXT = /\s*\[end of text\]\s*$/;
 
 /** The start of the answer object; the last one is the model's. */
 const ANSWER_START = /\{\s*"items"\s*:/g;
@@ -91,7 +94,9 @@ export function prefilter(text) {
  * @returns {string}
  */
 export function buildPrompt(screen) {
-  const text = typeof screen === "string" ? screen : "";
+  const raw = typeof screen === "string" ? screen : "";
+  const text =
+    raw.length > MAX_SCREEN_CHARS ? raw.slice(-MAX_SCREEN_CHARS) : raw;
   return [
     "You read the end of a coding agent's turn. List only items that were left undone or could cause trouble later: skipped or disabled tests, unverified steps, temporary workarounds or hardcoded values, deferred TODOs, known failures left in place, unpushed or uncommitted work the agent mentions. Ignore finished work. Do not invent items.",
     "",
@@ -138,16 +143,46 @@ function firstJsonObject(text) {
 }
 
 /**
- * Parse `llama-cli` stdout into ledger candidates.
+ * Extract only final assistant content from `llama-completion`
+ * stdout, stripping trailing timing / EOS markers and any `<think>...</think>`
+ * blocks. Returns `{ content, error }` so unclosed thinking never leaks into
+ * JSON parsing.
  *
- * `llama-cli` prints a banner, a truncated echo of the prompt, the answer,
- * then a `[ Prompt: ... ]` timing line. The answer is the last
- * `{"items": ...}` object before that timing line, so code fences and the
- * echoed prompt do not matter. Only known kinds and non-empty `what` strings survive,
- * items inferred from silence ("not mentioned") are dropped, an answer that
- * lists one item per kind in prompt order is treated as empty,
- * `evidence` is dropped, and at most eight items are returned. `what` is
- * redacted and capped at 80 characters. This function never throws.
+ * @param {unknown} stdout model process output
+ * @returns {{content: string, error: string|null}}
+ */
+export function extractFinalContent(stdout) {
+  if (typeof stdout !== "string" || stdout.trim() === "") {
+    return { content: "", error: "empty output" };
+  }
+  const timings = stdout.lastIndexOf(TIMINGS);
+  let region = timings === -1 ? stdout : stdout.slice(0, timings);
+  region = region.replace(END_OF_TEXT, "");
+
+  const lastClose = region.lastIndexOf("</think>");
+  if (lastClose !== -1) {
+    region = region.slice(lastClose + "</think>".length);
+  }
+  if (region.includes("<think>")) {
+    return { content: "", error: "unfinished thinking" };
+  }
+  if (region.trim() === "") {
+    return { content: "", error: "empty output" };
+  }
+  return { content: region, error: null };
+}
+
+/**
+ * Parse `llama-completion` stdout into ledger candidates.
+ *
+ * Only final content (after any `<think>...</think>` block and before any
+ * `[ Prompt: ... ]` timing line or `[end of text]` marker) is parsed. The
+ * answer is the last `{"items": ...}` object in that region. Only known kinds
+ * and non-empty `what` strings survive, items inferred from silence ("not
+ * mentioned") are dropped, an answer that lists one item per kind in prompt
+ * order is treated as empty, `evidence` is dropped, and at most eight items
+ * are returned. `what` is redacted and capped at 80 characters. This function
+ * never throws.
  *
  * @param {unknown} stdout model process output
  * @returns {{items: Array<{kind: string, what: string}>, error: string|null}}
@@ -155,11 +190,10 @@ function firstJsonObject(text) {
 export function parseModelOutput(stdout) {
   const fail = (reason) => ({ items: [], error: reason });
 
-  if (typeof stdout !== "string" || stdout.trim() === "") {
-    return fail("empty output");
-  }
-  const timings = stdout.lastIndexOf(TIMINGS);
-  const region = timings === -1 ? stdout : stdout.slice(0, timings);
+  const extracted = extractFinalContent(stdout);
+  if (extracted.error) return fail(extracted.error);
+  const region = extracted.content;
+
   const starts = [...region.matchAll(ANSWER_START)];
   if (starts.length === 0) return fail("no JSON object");
 

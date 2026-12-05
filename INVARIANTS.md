@@ -27,11 +27,12 @@ rationale: The local model analysis can run for up to 180 seconds. A panel that
 
 ### INV-2 — Deferral analysis stays local and stores only redacted text
 area: ["mod/herdr-status/**"]
-gate_test: test/deferrals.test.js
+gate_test: test/deferrals.test.js; test/deferrals-model.test.js
 threshold: 3
-rationale: Deferral analysis runs `llama-cli` on a local GGUF file (`-m`,
-  never `-hf`), so screen text never leaves the machine and the model can
-  never trigger a download. Stored `what` is redacted and capped at 80
+rationale: Deferral analysis runs `llama-completion` (`--offline` on a local
+  GGUF shard via `-m`, never `-hf`, and no local HTTP server), so screen text
+  never leaves the machine and the model can never trigger a download or require
+  new network permissions. Stored `what` is redacted and capped at 80
   characters; screen text and raw model stdout are never persisted or logged.
   `.logs` is created 0700. This prevents a secret-shaped value on an agent's
   screen from reaching the ledger.

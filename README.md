@@ -14,7 +14,7 @@ A docked panel for [Herdr Desktop](https://herdr.dev) that shows what is running
 - Optional sources. Each section shows an empty or error state when its source is missing:
   - A `side-worker` dispatcher at `~/.agent/bin/side-worker` whose `status --json` lists running workers, for the Workers section.
   - Gradus's `snapshot-v2.json` for the Budgets section.
-  - `llama-cli` (Homebrew `llama.cpp`) and `~/models/gemma-4-repaired/gemma-4-12b-it-qat-q4_0-2026-07-15-repaired.gguf`, for deferrals. About 11 GB memory and 1.5–3 s per run.
+  - A Qwen4-capable `llama-completion` binary and the local `ggml-org/Qwen4-35B-A3B-GGUF` (`Q8_0`, launcher alias `qwen4-35b`) snapshot in `~/.cache/huggingface/hub`, for deferrals. Herdr prefers `$HOME/Documents/Projects/LLM/.build/llama.cpp/build/bin/llama-completion`, then Homebrew. The model has three local shards (~46 GB total).
 
 ## herdr-status panel
 
@@ -24,13 +24,13 @@ A docked panel that polls local sources on fixed timers, keeps running while its
 - **Budgets** every 120 s from Gradus's `snapshot-v2.json`. Dot color follows pace (Gradus `pace_delta`, worst window; Cursor uses its picked pool): amber more than 5 points behind the even-spend line, red more than 15 behind, and an empty window is always red. Without pace it falls back to amber below 25% left and red below 10%. Override with `paceAmberBehind`/`paceRedBehind` in `.logs/config.json`; null stays unknown, and a snapshot older than 15 minutes is marked stale. Reset times show as local HH:MM.
 - **Loose ends** from four sources: blocked agents over 10 minutes and unread results over 2 hours (from `hc get --json`'s `status_ms`, every 30 s), dead side-worker markers, git repositories in live pane folders with uncommitted or unpushed work (every 120 s), and deferrals (see below). Each new item posts a toast; blocked and unread items also post a macOS notification with only the agent name and minutes. The Dock badge shows the open count.
 
-The panel reads `.logs/config.json` for threshold overrides and stores notification keys, deferral items and the analysis queue in `.logs/ledger.json`. `.logs/` is created 0700. The ledger is written only with `writeTextFile` and its last-read `expected` text, so a stale snapshot is refused rather than overwriting another copy's state; a refusal re-reads once and retries.
+The panel reads `.logs/config.json` for threshold and local-model path overrides and stores notification keys, deferral items and the analysis queue in `.logs/ledger.json`. `.logs/` is created 0700. The ledger is written only with `writeTextFile` and its last-read `expected` text, so a stale snapshot is refused rather than overwriting another copy's state; a refusal re-reads once and retries.
 
 ### Deferrals
 
 After an agent has been working for at least `minTurnMs` (default 5 minutes) and its turn ends `done` or `idle`, the panel reads the screen once with `hc read --lines 0`. A cheap case-insensitive phrase filter (skipped, workaround, todo, unverified, unpushed and similar) decides whether the local model runs; a screen with none of those phrases is dropped without a model call. The queue persists in the ledger, and one model run at a time is guarded by `.logs/model.lock` (stale after 300 s) plus a `pgrep` check for a survivor from a reload.
 
-The model is Gemma 4 12B (QAT Q4_0 GGUF) run by `/opt/homebrew/bin/llama-cli` as a single turn (`-st`), thinking off (`--reasoning-budget 0`), `-n 600`, `--temp 0.1`, a 180 s timeout. It loads a local file only, so nothing is downloaded; a missing file shows "model file missing". The answer is the last `{"items": ...}` object before llama-cli's timing line. Gemma replaced Nemotron 3 Nano 30B on 2026-12-04 after a 23-screen benchmark: it found more real items (12 vs 5 of 26), invented none (Nemotron invented 4), and uses about a third of the memory. Benchmark evidence: `.logs/model-bench-2026-12-04/`. While it runs, Loose ends shows "analyzing <address>…"; failures leave an error line. Only redacted `what` text (capped at 80 characters) reaches the ledger, never the screen or raw model output.
+The model is `ggml-org/Qwen4-35B-A3B-GGUF` (`Q8_0`, alias `qwen4-35b`) run by a local `llama-completion` binary in `--offline` single-turn mode (`-st`), with reasoning off, JSON-schema constrained output, a 16,384-token context, and a 600-token output limit. Sampling follows Qwen4's non-thinking settings: temperature `0.7`, top-p `0.8`, top-k `20`, min-p `0`, presence penalty `1.5`, and repeat penalty `1`. Herdr resolves shard 1 of 3 (`Qwen4-35B-A3B-Q8_0-00001-of-00003.gguf`) from the local Hugging Face snapshot after confirming all three shards exist. It starts no server and makes no model downloads. A missing snapshot or shard shows "model file missing", a missing binary shows "model binary missing", and an incompatible build shows "incompatible llama.cpp build". Only final assistant content (after any `</think>` tag and before `[end of text]` or timing lines) is parsed. Prior benchmark results are preserved: Gemma 4 12B replaced Nemotron 3 Nano 30B on 2026-12-04 after a 23-screen benchmark (12 vs 5 of 26 real items, 0 vs 4 invented; evidence in `.logs/model-bench-2026-12-04/`). While it runs, Loose ends shows "analyzing <address>…"; failures leave an error line. Only redacted `what` text (capped at 80 characters) reaches the ledger, never the screen or raw model output.
 
 A new analysis of an agent replaces its earlier open loose ends, and open rows from exited agents are dropped. Every Loose ends row (blocked, unread, git, dead marker, and grouped deferral) collapses to one muted line with a disclosure glyph; clicking a row shows that session in the main work area (selecting its space and tab, or peeking a terminal with no pane) and expands a plain-English explanation and its actions (one row expanded at a time):
 
@@ -75,15 +75,16 @@ Use a fixed `px` width for a sidebar, or `"size": { "weight": 1 }` to share spac
 | `mod/herdr-status/loose-view.js` | Expandable Loose ends row builder; no `herdr` imports. |
 | `mod/herdr-status/mod.json` | Placement (`none`: layout-owned only). |
 | `mod/herdr-status/lib/budgets.js`, `workers.js`, `loose.js`, `explain.js` | Budget, worker, loose-end and plain-English explanation logic, with unit tests. |
-| `mod/herdr-status/lib/deferrals.js` | Phrase pre-filter, local-model prompt, output parsing and redaction. |
+| `mod/herdr-status/lib/deferral-model.js` | Offline Qwen4 snapshot lookup, CLI settings and failure classification. |
+| `mod/herdr-status/lib/deferrals.js` | Phrase pre-filter, prompt, output parsing and redaction. |
 | `mod/herdr-status/lib/deferral-view.js` | Plain kind labels, deferral row formatting, grouping and send text. |
 | `mod/herdr-status/lib/ledger.js` | Deferral identities, merge, Done/Snooze/Undo and due selection. |
 | `mod/herdr-status/lib/pipeline.js` | Turn transitions, persisted analysis queue, lock staleness and Send guard. |
 | `mod/herdr-status/lib/store.js` | Tolerant persistence for the notified set, deferral items and queue. |
 | `<repo>/.logs/ledger.json` | Notification keys, deferral items and the pending analysis queue. |
-| `<repo>/.logs/config.json` | Optional threshold overrides. |
+| `<repo>/.logs/config.json` | Optional threshold and local-model path overrides. |
 
-Thresholds default to `amberBelow: 25`, `redBelow: 10`, `staleMs: 900000`, `blockedMs: 600000`, `unreadMs: 7200000` and `minTurnMs: 300000` (the deferral pipeline's minimum observed working turn). Override any of them in `<repo>/.logs/config.json`, for example `{"blockedMs": 300000}`. Bad or non-numeric values are ignored.
+Thresholds default to `amberBelow: 25`, `redBelow: 10`, `staleMs: 900000`, `blockedMs: 600000`, `unreadMs: 7200000` and `minTurnMs: 300000` (the deferral pipeline's minimum observed working turn). Override any of them in `<repo>/.logs/config.json`, for example `{"blockedMs": 300000}`. Bad or non-numeric threshold values are ignored. The same file accepts optional local Qwen4 `modelPath`, compatible `llama-completion` `modelBin`, and `hfHubCache` overrides; paths must be absolute or start with `~/`, and remote paths are rejected.
 
 ## Development
 

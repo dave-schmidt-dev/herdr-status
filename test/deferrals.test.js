@@ -21,7 +21,7 @@ const LLAMA_STDOUT = `
 Loading model...
 
 build      : b12774-171527522
-model      : /Users/example/models/gemma-4-12b-it-qat-q4_0.gguf
+model      : /Users/example/.cache/huggingface/hub/models--ggml-org--Qwen4-35B-A3B-GGUF/snapshots/06c1bf24df22f0045948928730f4ac8169a81f30/Qwen4-35B-A3B-Q8_0-00001-of-00003.gguf
 modalities : text
 
 available commands:
@@ -100,7 +100,7 @@ test("buildPrompt asks for names, not values, and keeps the JSON shape", () => {
   assert.ok(buildPrompt(undefined).length > 0);
 });
 
-test("parseModelOutput reads real llama-cli stdout", () => {
+test("parseModelOutput reads llama.cpp command output", () => {
   const result = parseModelOutput(LLAMA_STDOUT);
 
   assert.equal(result.error, null);
