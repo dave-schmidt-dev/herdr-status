@@ -1,7 +1,7 @@
 /**
  * Budget rows from Gradus's `snapshot-v2.json`.
  *
- * The window picking and Cursor handling mirror `verdict()` in
+ * The window picking mirrors `verdict()` in
  * `~/.agent/sideworker/gradus.py`, adapted to the panel's three levels.
  */
 
@@ -28,11 +28,6 @@ function providerItems(snapshot) {
   return [];
 }
 
-function windowId(window) {
-  const id = window.id || window.name;
-  return typeof id === "string" || typeof id === "number" ? String(id) : "";
-}
-
 /** Numeric windows only; null and non-numeric `percent_left` are unknown. */
 function numericWindows(entry) {
   const windows = entry?.windows;
@@ -48,25 +43,11 @@ function numericWindows(entry) {
 /**
  * Pick the window whose percentage drives the row.
  *
- * Cursor's `ac` and `ap` are two credit pools for the same allowance, so use
- * the larger one (missing side counts as 0), matching gradus.py. Every other
- * provider uses its smallest window.
+ * Every provider uses its smallest window.
  */
-function pickWindow(entry, name) {
+function pickWindow(entry) {
   const windows = numericWindows(entry);
   if (windows.length === 0) return null;
-
-  if (name === "Cursor") {
-    const ac = windows.find((window) => windowId(window) === "ac");
-    const ap = windows.find((window) => windowId(window) === "ap");
-    if (ac || ap) {
-      const acValue = ac ? ac.percent_left : 0;
-      const apValue = ap ? ap.percent_left : 0;
-      if (ac && acValue >= apValue) return ac;
-      if (ap && apValue > acValue) return ap;
-      return ac ?? ap;
-    }
-  }
 
   let smallest = windows[0];
   for (const window of windows.slice(1)) {
@@ -76,16 +57,13 @@ function pickWindow(entry, name) {
 }
 
 /**
- * The pace that colors the row: the picked Cursor pool, otherwise the worst
- * (lowest) finite `pace_delta` across the provider's windows.
+ * The pace that colors the row: the worst (lowest) finite `pace_delta` across
+ * the provider's windows.
  *
  * Gradus defines `pace_delta` as remaining fraction minus time-remaining
  * fraction, so 0 is on pace and -0.10 is 10 points behind.
  */
-function paceFor(entry, name, picked) {
-  if (name === "Cursor") {
-    return picked && isFiniteNumber(picked.pace_delta) ? picked.pace_delta : null;
-  }
+function paceFor(entry) {
   const paces = numericWindows(entry)
     .map((window) => window.pace_delta)
     .filter(isFiniteNumber);
@@ -146,7 +124,7 @@ export function budgetRows(snapshot, nowMs, cfg) {
     if (!name) continue;
 
     const window =
-      entry && typeof entry === "object" ? pickWindow(entry, name) : null;
+      entry && typeof entry === "object" ? pickWindow(entry) : null;
     const percentLeft = window ? window.percent_left : null;
     const resetIso =
       window && typeof window.reset_iso === "string" ? window.reset_iso : null;
@@ -157,7 +135,7 @@ export function budgetRows(snapshot, nowMs, cfg) {
       resetIso,
       level: levelFor(
         percentLeft,
-        window ? paceFor(entry, name, window) : null,
+        window ? paceFor(entry) : null,
         entry?.ok,
         config,
       ),

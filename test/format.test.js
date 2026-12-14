@@ -21,10 +21,10 @@ test("formatExhaustedLine groups providers and parenthesizes reset labels", () =
       [
         { name: "Codex", resetIso: todayAtSeven },
         { name: "Copilot", resetIso: todayAtSeven },
-        { name: "Cursor", resetIso: laterDate },
+        { name: "Vibe", resetIso: laterDate },
       ],
       now.getTime(),
     ),
-    "Out: Codex, Copilot (19:00) · Cursor (12/12)",
+    "Out: Codex, Copilot (19:00) · Vibe (12/12)",
   );
 });

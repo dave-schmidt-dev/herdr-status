@@ -6,6 +6,10 @@ Noteworthy changes to this project, curated for humans. Changelog format:
 
 ## [Unreleased]
 
+### Removed
+
+- Cursor Agent is no longer a supported provider: the Cursor budget-row window picking (`ac`/`ap` pools) and its pace handling are gone, so every provider uses its smallest window.
+
 ### Changed
 
 - Loose ends now uses Gemma 4 12B through `llama-cli` instead of Nemotron 3 Nano 30B (MLX). It finds more real loose ends, invents fewer, runs in about 2 s, and needs about 11 GB instead of 29 GB. The prompt no longer pushes the model toward zero or one item.

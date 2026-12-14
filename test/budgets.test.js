@@ -91,26 +91,6 @@ const SNAPSHOT = {
       ],
     },
     {
-      name: "Cursor",
-      ok: true,
-      windows: [
-        {
-          id: "ac",
-          percent_left: 0.0,
-          reset_iso: "2026-12-12T06:46:06-05:00",
-          window_hours: 720.0,
-          pace_delta: -0.3889923500964506,
-        },
-        {
-          id: "ap",
-          percent_left: 0.0,
-          reset_iso: "2026-12-12T06:46:06-05:00",
-          window_hours: 720.0,
-          pace_delta: -0.3889923500964506,
-        },
-      ],
-    },
-    {
       name: "OpenCode Go",
       ok: true,
       windows: [
@@ -173,7 +153,7 @@ function byName(rows, name) {
 test("budget rows follow gradus.py window and level rules", () => {
   const rows = budgetRows(SNAPSHOT, NOW);
 
-  assert.equal(rows.length, 9);
+  assert.equal(rows.length, 8);
   assert.deepEqual(byName(rows, "Codex"), {
     name: "Codex",
     percentLeft: 0,
@@ -199,13 +179,6 @@ test("budget rows follow gradus.py window and level rules", () => {
     name: "Copilot",
     percentLeft: 0,
     resetIso: "2026-11-30T19:00:00-05:00",
-    level: "red",
-    stale: false,
-  });
-  assert.deepEqual(byName(rows, "Cursor"), {
-    name: "Cursor",
-    percentLeft: 0,
-    resetIso: "2026-12-12T06:46:06-05:00",
     level: "red",
     stale: false,
   });
@@ -255,18 +228,12 @@ test("pace drives the color over the remaining percentage", () => {
   assert.equal(paced("A", [{ id: "w", percent_left: 0, pace_delta: 0.2 }]).level, "red");
 });
 
-test("pace uses the worst window, except Cursor uses its picked pool", () => {
+test("pace uses the worst window", () => {
   const two = paced("Two", [
     { id: "five_hour", percent_left: 90, pace_delta: 0.3 },
     { id: "weekly", percent_left: 95, pace_delta: -0.2 },
   ]);
   assert.equal(two.level, "red");
-  const cursor = paced("Cursor", [
-    { id: "ac", percent_left: 40, pace_delta: 0.02 },
-    { id: "ap", percent_left: 10, pace_delta: -0.4 },
-  ]);
-  assert.equal(cursor.percentLeft, 40);
-  assert.equal(cursor.level, "ok");
 });
 
 test("a window without pace falls back to the remaining-percentage cutoffs", () => {
@@ -274,64 +241,6 @@ test("a window without pace falls back to the remaining-percentage cutoffs", () 
     { id: "a", percent_left: 20, pace_delta: null },
   ]);
   assert.equal(mixed.level, "amber");
-});
-
-test("Cursor uses max(ac, ap) while other providers use the smallest window", () => {
-  const snapshot = {
-    updated_at: UPDATED_AT,
-    providers: [
-      {
-        name: "Cursor",
-        ok: true,
-        windows: [
-          { id: "ac", percent_left: 20, reset_iso: "ac-reset" },
-          { id: "ap", percent_left: 5, reset_iso: "ap-reset" },
-        ],
-      },
-      {
-        name: "Cursor",
-        ok: true,
-        windows: [{ id: "ap", percent_left: 30, reset_iso: "api-reset" }],
-      },
-      {
-        name: "Cursor",
-        ok: true,
-        windows: [
-          { id: "ac", percent_left: 0, reset_iso: "ac-reset" },
-          { id: "ap", percent_left: 4, reset_iso: "ap-reset" },
-        ],
-      },
-      {
-        name: "Two windows",
-        ok: true,
-        windows: [
-          { id: "five_hour", percent_left: 20, reset_iso: "short-reset" },
-          { id: "weekly", percent_left: 5, reset_iso: "long-reset" },
-        ],
-      },
-    ],
-  };
-
-  const rows = budgetRows(snapshot, NOW);
-  assert.deepEqual(rows[0], {
-    name: "Cursor",
-    percentLeft: 20,
-    resetIso: "ac-reset",
-    level: "amber",
-    stale: false,
-  });
-  assert.equal(rows[1].percentLeft, 30);
-  assert.equal(rows[1].resetIso, "api-reset");
-  assert.equal(rows[1].level, "ok");
-  assert.equal(rows[2].percentLeft, 4);
-  assert.equal(rows[2].level, "red");
-  assert.deepEqual(byName(rows, "Two windows"), {
-    name: "Two windows",
-    percentLeft: 5,
-    resetIso: "long-reset",
-    level: "red",
-    stale: false,
-  });
 });
 
 test("missing, failed, and non-numeric windows are unknown", () => {
@@ -393,13 +302,6 @@ test("dict-shaped providers and missing entries still produce rows", () => {
     updated_at: UPDATED_AT,
     providers: {
       Ghost: null,
-      Cursor: {
-        ok: true,
-        windows: [
-          { id: "ac", percent_left: 0, reset_iso: "ac-reset" },
-          { id: "ap", percent_left: 30, reset_iso: "ap-reset" },
-        ],
-      },
       Claude: {
         name: "Claude",
         ok: true,
@@ -415,13 +317,6 @@ test("dict-shaped providers and missing entries still produce rows", () => {
       percentLeft: null,
       resetIso: null,
       level: "unknown",
-      stale: false,
-    },
-    {
-      name: "Cursor",
-      percentLeft: 30,
-      resetIso: "ap-reset",
-      level: "ok",
       stale: false,
     },
     {
@@ -506,13 +401,13 @@ test("splitExhausted groups 0% rows by soonest reset and drops unknown rows", ()
   const rows = [
     { name: "Codex", percentLeft: 0, resetIso: "2026-11-30T20:16:00-05:00" },
     { name: "Claude", percentLeft: 66, resetIso: null },
-    { name: "Cursor", percentLeft: 0, resetIso: null },
+    { name: "Vibe", percentLeft: 0, resetIso: null },
     { name: "Copilot", percentLeft: 0, resetIso: "2026-11-30T19:00:00-05:00" },
     { name: "Gemini", percentLeft: null, resetIso: null },
   ];
   const { available, exhausted } = splitExhausted(rows);
   assert.deepEqual(available.map((r) => r.name), ["Claude"]);
-  assert.deepEqual(exhausted.map((r) => r.name), ["Copilot", "Codex", "Cursor"]);
+  assert.deepEqual(exhausted.map((r) => r.name), ["Copilot", "Codex", "Vibe"]);
   assert.deepEqual(splitExhausted(undefined), { available: [], exhausted: [] });
 });
 

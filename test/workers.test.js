@@ -15,7 +15,6 @@ const CONFIG = {
     copilot: { gradus: "Copilot" },
     vibe: { gradus: "Vibe Code" },
     mistral: { gradus: null },
-    cursor: { gradus: "Cursor" },
     opencode: { gradus: "OpenCode Go" },
     claude: { gradus: null },
     codex: { gradus: null },
@@ -137,7 +136,6 @@ test("gradusFor prefers config names and applies the fallback map", () => {
   assert.equal(gradusFor("agy", CONFIG), "Antigravity");
   assert.equal(gradusFor("copilot", CONFIG), "Copilot");
   assert.equal(gradusFor("vibe", CONFIG), "Vibe Code");
-  assert.equal(gradusFor("cursor", CONFIG), "Cursor");
   assert.equal(gradusFor("opencode", CONFIG), "OpenCode Go");
 
   assert.equal(gradusFor("mistral", CONFIG), "Vibe");
